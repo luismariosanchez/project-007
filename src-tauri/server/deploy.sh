@@ -84,8 +84,10 @@ deploy_static() {
     [[ ${PIPESTATUS[0]} == 0 ]] || { fail "$n" build; return; }
   fi
   [[ -d $dir/$sub ]] || { log "$n" "no existe la carpeta $sub"; fail "$n" build; return; }
-  rm -rf "sites/.$n.tmp" && mkdir -p sites && cp -a "$dir/$sub/." "sites/.$n.tmp" \
-    && rm -rf "sites/$n" && mv "sites/.$n.tmp" "sites/$n" || { fail "$n" build; return; }
+  if ! { rm -rf "sites/.$n.tmp" && mkdir -p sites && cp -a "$dir/$sub/." "sites/.$n.tmp" \
+    && rm -rf "sites/$n" && mv "sites/.$n.tmp" "sites/$n"; }; then
+    fail "$n" build; return
+  fi
   rm -rf "sites/$n/.git"
   rm -f ".failed-$n"
   log "$n" "publicado"
@@ -102,7 +104,7 @@ while read -r name repo branch _domain mode sub; do
   CHANGED_PROXY=1
 done < sites.conf
 
-if [[ -n $ONLY ]] && ! grep -qE "^$ONLY[[:space:]]" sites.conf; then
+if [[ -n $ONLY ]] && ! grep -qE "^${ONLY}[[:space:]]" sites.conf; then
   echo "No existe $ONLY en sites.conf (¿pausado?)"; exit 1
 fi
 
