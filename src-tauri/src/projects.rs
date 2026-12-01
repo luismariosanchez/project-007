@@ -65,13 +65,20 @@ fn deploy_script() -> String {
     DEPLOY_SH.replace("\r\n", "\n")
 }
 
-fn script_version() -> String {
-    script()
-        .lines()
-        .find_map(|l| l.strip_prefix("HUBCTL_VERSION="))
-        .unwrap_or("0")
-        .trim()
-        .to_string()
+/// Caracteres del SHA-256 (en hex) que se comparan para saber si hubctl está al día.
+const HASH_LEN: usize = 16;
+
+/// Huella de hubctl tal como se sube (finales de línea `\n`): cualquier cambio en el script
+/// hace que se vuelva a subir, sin tener que subir ningún número a mano.
+static SCRIPT_HASH: LazyLock<String> = LazyLock::new(|| short_sha256(script().as_bytes()));
+
+fn short_sha256(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data)
+        .iter()
+        .take(HASH_LEN / 2)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn quote(s: &str) -> String {
@@ -118,15 +125,17 @@ async fn ensure(srv: &Srv) -> Res<()> {
     }
     let d = &srv.dir;
     let r = srv.hubctl();
-    let remote_v = docker::ssh(
+    let remote = docker::ssh(
         &srv.target,
-        &format!("test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; sed -n 's/^HUBCTL_VERSION=//p' {r} 2>/dev/null; true"),
+        &format!(
+            "test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; sha256sum {r} 2>/dev/null | cut -c1-{HASH_LEN}; true"
+        ),
     )
     .await?;
-    if remote_v.contains("NOINIT") {
+    if remote.contains("NOINIT") {
         return Err(format!("{NOT_READY}: no hay un entorno de despliegue en {d}"));
     }
-    if remote_v.trim() != script_version() {
+    if remote.trim() != *SCRIPT_HASH {
         upload(srv).await?;
     }
     INSTALLED.lock().unwrap().insert(srv.key());
@@ -617,6 +626,16 @@ P\tweb\tgit@github.com:u/web.git\tmain\tstatic\tdist\t0\t\t\t \t0\tstatic\t8443\
         for bad in ["", "~/a b", "~/a;rm -rf /", "$HOME/x", "~/../etc", "carpeta", "~/x`id`"] {
             assert!(!valid_dir(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn script_hash() {
+        // Igual que `sha256sum archivo | cut -c1-16` en el servidor.
+        assert_eq!(short_sha256(b"abc"), "ba7816bf8f01cfea");
+        assert_eq!(SCRIPT_HASH.len(), HASH_LEN);
+        // Se hashea lo que se sube: sin `\r`, aunque el checkout de Windows use CRLF.
+        assert!(!script().contains('\r'));
+        assert_eq!(*SCRIPT_HASH, short_sha256(script().as_bytes()));
     }
 
     #[test]

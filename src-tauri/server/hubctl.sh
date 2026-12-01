@@ -4,6 +4,8 @@
 # Lo instala y actualiza la app automáticamente: los cambios a mano se sobrescriben.
 # La configuración propia de cada servidor va en hub.conf (este script no la toca tras crearla).
 # Salida pensada para máquinas: líneas con campos separados por tabuladores.
+# Versión del formato de esa salida (línea V de `status`). Súbela solo si cambia el protocolo:
+# para saber si hay que resubir el script, la app compara el SHA-256 del archivo.
 HUBCTL_VERSION=2
 set -uo pipefail
 
