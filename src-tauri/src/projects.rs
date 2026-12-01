@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
-    sync::{LazyLock, Mutex},
+    sync::LazyLock,
 };
+use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -55,7 +56,7 @@ static DEPLOYING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new
 /// Serializa la comprobación/instalación de hubctl para no subirlo dos veces a la vez.
 static ENSURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-type Res<T> = Result<T, String>;
+use crate::error::{Error, Result};
 
 fn script() -> String {
     HUBCTL.replace("\r\n", "\n")
@@ -85,23 +86,29 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-pub fn valid_name(n: &str) -> Res<()> {
+pub fn valid_name(n: &str) -> Result<()> {
     if NAME_RE.is_match(n) {
         Ok(())
     } else {
-        Err("Nombre no válido: usa minúsculas, números y _".into())
+        Err(Error::validation("Nombre no válido: usa minúsculas, números y _"))
     }
 }
 
-fn clean_err(e: String) -> String {
-    e.lines()
-        .map(|l| l.strip_prefix("ERR ").unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n")
+/// Quita el prefijo `ERR ` con el que hubctl marca sus errores.
+fn clean_err(e: Error) -> Error {
+    match e {
+        Error::Ssh(msg) => Error::Ssh(
+            msg.lines()
+                .map(|l| l.strip_prefix("ERR ").unwrap_or(l))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        e => e,
+    }
 }
 
 /// Sube hubctl a la carpeta (creándola si hace falta).
-async fn upload(srv: &Srv) -> Res<()> {
+async fn upload(srv: &Srv) -> Result<()> {
     let r = srv.hubctl();
     ssh::ssh_input(
         &srv.target,
@@ -114,13 +121,13 @@ async fn upload(srv: &Srv) -> Res<()> {
 }
 
 /// Instala o actualiza hubctl en el servidor si su versión no coincide.
-async fn ensure(srv: &Srv) -> Res<()> {
-    if INSTALLED.lock().unwrap().contains(&srv.key()) {
+async fn ensure(srv: &Srv) -> Result<()> {
+    if INSTALLED.lock().contains(&srv.key()) {
         return Ok(());
     }
     let _guard = ENSURE_LOCK.lock().await;
     // Otra llamada pudo instalarlo mientras esperábamos.
-    if INSTALLED.lock().unwrap().contains(&srv.key()) {
+    if INSTALLED.lock().contains(&srv.key()) {
         return Ok(());
     }
     let d = &srv.dir;
@@ -133,16 +140,16 @@ async fn ensure(srv: &Srv) -> Res<()> {
     )
     .await?;
     if remote.contains("NOINIT") {
-        return Err(format!("{NOT_READY}: no hay un entorno de despliegue en {d}"));
+        return Err(Error::NotReady(format!("no hay un entorno de despliegue en {d}")));
     }
     if remote.trim() != *SCRIPT_HASH {
         upload(srv).await?;
     }
-    INSTALLED.lock().unwrap().insert(srv.key());
+    INSTALLED.lock().insert(srv.key());
     Ok(())
 }
 
-async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Res<String> {
+async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Result<String> {
     ensure(srv).await?;
     let cmd = std::iter::once(srv.hubctl())
         .chain(args.iter().map(|a| quote(a)))
@@ -153,7 +160,7 @@ async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Res<String> {
 
 /// Comprueba los requisitos del servidor (docker, git, systemd, Tailscale…) sin cambiar nada más
 /// que subir hubctl a la carpeta.
-pub async fn doctor(srv: &Srv) -> Res<String> {
+pub async fn doctor(srv: &Srv) -> Result<String> {
     upload(srv).await?;
     // doctor sale con 1 si falta algo: queremos el informe igualmente.
     ssh::ssh(&srv.target, &format!("{} doctor 2>&1; true", srv.hubctl())).await
@@ -161,13 +168,13 @@ pub async fn doctor(srv: &Srv) -> Res<String> {
 
 /// Prepara la carpeta de despliegue en un servidor nuevo (idempotente: no pisa lo que ya existe).
 /// `ts` / `ip` vacíos = detectarlos en el servidor.
-pub async fn init(srv: &Srv, ts: &str, ip: &str) -> Res<String> {
+pub async fn init(srv: &Srv, ts: &str, ip: &str) -> Result<String> {
     let ok_host = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c));
     if !ok_host(ts) || !ok_host(ip) {
-        return Err("Host no válido".into());
+        return Err(Error::validation("Host no válido"));
     }
     upload(srv).await?;
-    INSTALLED.lock().unwrap().remove(&srv.key());
+    INSTALLED.lock().remove(&srv.key());
     let cmd = format!("{} init {} {} 2>&1", srv.hubctl(), quote(ts), quote(ip));
     ssh::ssh_input(&srv.target, &cmd, Some(deploy_script().as_bytes()))
         .await
@@ -219,7 +226,7 @@ pub struct Status {
 
 pub fn parse_status(out: &str) -> Status {
     let mut s = Status::default();
-    let deploying = DEPLOYING.lock().unwrap().clone();
+    let deploying = DEPLOYING.lock().clone();
     for line in out.lines() {
         let f: Vec<&str> = line.split('\t').map(str::trim).collect();
         match f.first().copied() {
@@ -271,33 +278,33 @@ pub fn parse_status(out: &str) -> Status {
     s
 }
 
-pub async fn status(srv: &Srv) -> Res<Status> {
+pub async fn status(srv: &Srv) -> Result<Status> {
     let mut s = parse_status(&hubctl(srv, &["status"], None).await?);
     s.dir = srv.dir.clone();
     Ok(s)
 }
 
-pub async fn template(srv: &Srv, name: &str) -> Res<String> {
+pub async fn template(srv: &Srv, name: &str) -> Result<String> {
     valid_name(name)?;
     hubctl(srv, &["template", name], None).await
 }
 
-pub async fn pause(srv: &Srv, name: &str) -> Res<String> {
+pub async fn pause(srv: &Srv, name: &str) -> Result<String> {
     valid_name(name)?;
     hubctl(srv, &["pause", name], None).await
 }
 
-pub async fn resume(srv: &Srv, name: &str) -> Res<String> {
+pub async fn resume(srv: &Srv, name: &str) -> Result<String> {
     valid_name(name)?;
     hubctl(srv, &["resume", name], None).await
 }
 
-pub async fn get_env(srv: &Srv, name: &str) -> Res<String> {
+pub async fn get_env(srv: &Srv, name: &str) -> Result<String> {
     valid_name(name)?;
     hubctl(srv, &["get-env", name], None).await
 }
 
-pub async fn set_env(srv: &Srv, name: &str, content: &str) -> Res<String> {
+pub async fn set_env(srv: &Srv, name: &str, content: &str) -> Result<String> {
     valid_name(name)?;
     let mut c = content.replace("\r\n", "\n");
     if !c.ends_with('\n') {
@@ -306,20 +313,20 @@ pub async fn set_env(srv: &Srv, name: &str, content: &str) -> Res<String> {
     hubctl(srv, &["put-env", name], Some(c.as_bytes())).await
 }
 
-pub async fn timer_log(srv: &Srv) -> Res<String> {
+pub async fn timer_log(srv: &Srv) -> Result<String> {
     hubctl(srv, &["timer-log", "120"], None).await
 }
 
 // ---------- GitHub (con `gh` del PC) ----------
 
-async fn gh(args: &[&str]) -> Res<String> {
+async fn gh(args: &[&str]) -> Result<String> {
     let out = hidden_cmd(&find_exe(defaults::GH, defaults::GH_INSTALL))
         .args(args)
         .output()
         .await
-        .map_err(|_| "No encuentro GitHub CLI (gh). Instálalo e inicia sesión con `gh auth login`.".to_string())?;
+        .map_err(|_| Error::Other("No encuentro GitHub CLI (gh). Instálalo e inicia sesión con `gh auth login`.".into()))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(Error::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
@@ -406,13 +413,12 @@ fn detect_framework(pkg: Option<&str>, has_index_html: bool) -> String {
     if workspace { format!("{name} · monorepo") } else { name.into() }
 }
 
-pub async fn repo_info(url: &str) -> Res<RepoInfo> {
+pub async fn repo_info(url: &str) -> Result<RepoInfo> {
     let (owner, repo) = parse_repo(url).ok_or("No reconozco ese enlace de GitHub")?;
     let full = format!("{owner}/{repo}");
     let v: Value = serde_json::from_str(
         &gh(&["repo", "view", &full, "--json", "nameWithOwner,isPrivate,defaultBranchRef,sshUrl,description"]).await?,
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     let full = v["nameWithOwner"].as_str().unwrap_or(&full).to_string();
     let branch = v["defaultBranchRef"]["name"].as_str().unwrap_or("main").to_string();
     let (dockerfile, pkg, index) = tokio::join!(
@@ -456,12 +462,12 @@ fn log(app: &AppHandle, name: &str, line: impl Into<String>) {
 }
 
 /// Prepara el proyecto en el servidor (sin desplegar). Devuelve el puerto de Tailscale asignado.
-pub async fn create(app: &AppHandle, srv: &Srv, r: CreateRequest) -> Res<u16> {
+pub async fn create(app: &AppHandle, srv: &Srv, r: CreateRequest) -> Result<u16> {
     valid_name(&r.name)?;
     let n = r.name.as_str();
     let st = status(srv).await?;
     if st.projects.iter().any(|p| p.name == n) {
-        return Err(format!("Ya existe un proyecto llamado {n}"));
+        return Err(Error::validation(format!("Ya existe un proyecto llamado {n}")));
     }
 
     if r.deploy_key {
@@ -477,8 +483,8 @@ pub async fn create(app: &AppHandle, srv: &Srv, r: CreateRequest) -> Res<u16> {
         .await
         {
             Ok(_) => log(app, n, "  ✓ Clave registrada"),
-            Err(e) if e.contains("already in use") => log(app, n, "  ✓ La clave ya estaba registrada"),
-            Err(e) => return Err(format!("GitHub rechazó la clave: {e}")),
+            Err(e) if e.to_string().contains("already in use") => log(app, n, "  ✓ La clave ya estaba registrada"),
+            Err(e) => return Err(Error::Other(format!("GitHub rechazó la clave: {e}"))),
         }
     }
 
@@ -522,15 +528,15 @@ fn taskbar_progress(app: &AppHandle, busy: bool) {
 }
 
 /// Lanza `deploy.sh <nombre>` y retransmite su salida en eventos `project-log`.
-pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
+pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
     valid_name(name)?;
-    if !DEPLOYING.lock().unwrap().insert(name.to_string()) {
+    if !DEPLOYING.lock().insert(name.to_string()) {
         return Err("Ya hay un despliegue de este proyecto en marcha".into());
     }
     taskbar_progress(app, true);
     let result = deploy_inner(app, srv, name).await;
-    DEPLOYING.lock().unwrap().remove(name);
-    taskbar_progress(app, !DEPLOYING.lock().unwrap().is_empty());
+    DEPLOYING.lock().remove(name);
+    taskbar_progress(app, !DEPLOYING.lock().is_empty());
     let ok = matches!(result, Ok(true));
     let _ = app.emit("project-done", json!({ "name": name, "ok": ok }));
     // Si estás en otra cosa, que te enteres igual.
@@ -539,14 +545,14 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
         .and_then(|w| Some(w.is_visible().ok()? && w.is_focused().ok()?))
         .unwrap_or(false);
     // Un despliegue no es una caída: tiene su propio ajuste, no `notify_down`.
-    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_deploy;
+    let enabled = app.state::<crate::AppState>().settings().notify_deploy;
     if !focused && enabled {
         let (title, body) = if ok {
             (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())
         } else {
             (
                 format!("Falló el despliegue de {name}"),
-                result.as_ref().err().cloned().unwrap_or_else(|| "Pulsa para ver el registro.".into()),
+                result.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "Pulsa para ver el registro.".into()),
             )
         };
         crate::notify::send(app, title, body, Some(json!({ "type": "view", "view": "projects" })));
@@ -554,19 +560,19 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
     result
 }
 
-async fn deploy_inner(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
+async fn deploy_inner(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
     ensure(srv).await?;
     log(app, name, "▸ Pausando el timer y ejecutando deploy.sh…");
     let mut cmd = ssh::ssh_command(&srv.target, &format!("{} deploy {} 2>&1", srv.hubctl(), quote(name)))?;
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut child = cmd.spawn()?;
     let stdout = child.stdout.take().ok_or("sin salida")?;
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         log(app, name, line);
     }
     // deploy.sh termina con `exit $FAILED` (clone, fetch, build o arranque) y hubctl lo propaga.
-    let status = child.wait().await.map_err(|e| e.to_string())?;
+    let status = child.wait().await?;
     let ok = status.success();
     log(app, name, if ok { "✓ Despliegue terminado".to_string() } else { "✗ El despliegue falló".to_string() });
     Ok(ok)

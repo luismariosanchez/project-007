@@ -31,6 +31,8 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
+thiserror = "2"
+parking_lot = "0.12"
 
 [profile.release]
 codegen-units = 1

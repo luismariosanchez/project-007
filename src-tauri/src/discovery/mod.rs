@@ -7,17 +7,18 @@ pub mod tailscale;
 
 use futures::StreamExt;
 use serde::Serialize;
+use serde_json::json;
 use std::{collections::HashSet, sync::atomic::Ordering, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::{
     db::{self, NewApp, Settings},
-    defaults, health,
+    defaults, health, notify,
     util::{self, origin_key, prettify},
     AppState,
 };
 use tailscale::Device;
+use crate::error::Result;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -257,11 +258,7 @@ fn scan_candidate(t: &scanner::Target, port: u16, w: enrich::WebInfo) -> Candida
 }
 
 async fn run_inner(app: &AppHandle) -> Report {
-    let settings = {
-        let st = app.state::<AppState>();
-        let c = st.db.lock().unwrap();
-        db::load_settings(&c)
-    };
+    let settings = app.state::<AppState>().settings();
     let mut r = Report { started_at: util::now(), ..Default::default() };
     let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
 
@@ -364,14 +361,14 @@ async fn run_inner(app: &AppHandle) -> Report {
         }
         let (existing, ignored) = {
             let st = app.state::<AppState>();
-            let conn = st.db.lock().unwrap();
+            let conn = st.db.lock();
             (db::find_by_origin(&conn, &origin), db::is_ignored(&conn, &origin))
         };
         let state = if let Some(e) = existing {
             if let (Some(cn), Some(img)) = (&c.app.container, &c.app.image) {
                 if e.container.as_deref() != Some(cn.as_str()) {
                     let st = app.state::<AppState>();
-                    let conn = st.db.lock().unwrap();
+                    let conn = st.db.lock();
                     db::set_container(&conn, e.id, cn, img);
                 }
             }
@@ -383,7 +380,7 @@ async fn run_inner(app: &AppHandle) -> Report {
             if settings.auto_add {
                 c.app.is_new = true;
                 let st = app.state::<AppState>();
-                let conn = st.db.lock().unwrap();
+                let conn = st.db.lock();
                 match db::insert(&conn, &c.app) {
                     Ok(_) => {
                         added_names.push(c.app.name.clone());
@@ -408,19 +405,15 @@ async fn run_inner(app: &AppHandle) -> Report {
         } else {
             added_names.join(", ")
         };
-        // Mostrar la notificación puede tardar en Windows: que no frene la búsqueda.
         let title = format!("{} apps nuevas en tu servidor", added_names.len());
-        let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let _ = handle.notification().builder().title(title).body(body).show();
-        });
+        notify::send(app, title, body, Some(json!({ "type": "view", "view": "home" })));
     }
     r.finished_at = util::now();
     r
 }
 
 /// Ejecuta un descubrimiento completo (si no hay otro en marcha).
-pub async fn run(app: &AppHandle) -> Result<Report, String> {
+pub async fn run(app: &AppHandle) -> Result<Report> {
     {
         let st = app.state::<AppState>();
         if st.discovering.swap(true, Ordering::SeqCst) {
@@ -428,24 +421,11 @@ pub async fn run(app: &AppHandle) -> Result<Report, String> {
         }
     }
     let _ = app.emit("discovery-started", ());
-    eprintln!("[descubrimiento] iniciando…");
     let report = run_inner(app).await;
-    eprintln!(
-        "[descubrimiento] {} equipos, escaneados {:?}, {} contenedores, {} servicios web, {} nuevos, errores: {:?}",
-        report.devices.len(),
-        report.scanned_hosts,
-        report.containers,
-        report.found.len(),
-        report.added,
-        report.errors
-    );
-    for f in &report.found {
-        eprintln!("  - {} [{}] {}", f.app.name, f.state, f.app.url);
-    }
     {
         let st = app.state::<AppState>();
         st.discovering.store(false, Ordering::SeqCst);
-        *st.last_report.lock().unwrap() = Some(report.clone());
+        *st.last_report.lock() = Some(report.clone());
     }
     let _ = app.emit("discovery-done", &report);
     if report.added > 0 {
@@ -459,11 +439,7 @@ pub async fn discovery_loop(app: AppHandle) {
     tokio::time::sleep(defaults::STARTUP_DELAY).await;
     loop {
         let _ = run(&app).await;
-        let mins = {
-            let st = app.state::<AppState>();
-            let c = st.db.lock().unwrap();
-            db::load_settings(&c).discovery_interval_min.max(defaults::DISCOVERY_INTERVAL_MIN_MIN)
-        };
+        let mins = app.state::<AppState>().settings().discovery_interval_min.max(defaults::DISCOVERY_INTERVAL_MIN_MIN);
         tokio::time::sleep(Duration::from_secs(mins * 60)).await;
     }
 }

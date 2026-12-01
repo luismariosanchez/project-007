@@ -5,6 +5,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 use crate::util::hidden_cmd;
+use crate::error::{Error, Result};
 
 static TARGET_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9._@-]*$").unwrap());
@@ -28,40 +29,40 @@ pub fn base_args() -> Vec<String> {
 }
 
 /// Comando `ssh` listo para lanzar `remote_cmd` en `target` sin interacción (`BatchMode`).
-pub fn ssh_command(target: &str, remote_cmd: &str) -> Result<tokio::process::Command, String> {
+pub fn ssh_command(target: &str, remote_cmd: &str) -> Result<tokio::process::Command> {
     if !valid_target(target) {
-        return Err(INVALID_TARGET.into());
+        return Err(Error::validation(INVALID_TARGET));
     }
     let mut c = hidden_cmd("ssh");
     c.args(["-o", "BatchMode=yes"]).args(base_args()).args([target, remote_cmd]);
     Ok(c)
 }
 
-pub async fn ssh(target: &str, remote_cmd: &str) -> Result<String, String> {
+pub async fn ssh(target: &str, remote_cmd: &str) -> Result<String> {
     ssh_input(target, remote_cmd, None).await
 }
 
 /// Ejecuta por SSH enviando `input` por la entrada estándar.
-pub async fn ssh_input(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> Result<String, String> {
+pub async fn ssh_input(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> Result<String> {
     use tokio::io::AsyncWriteExt;
     let mut cmd = ssh_command(target, remote_cmd)?;
     cmd.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| Error::Ssh(format!("No se pudo ejecutar ssh: {e}")))?;
     if let Some(mut stdin) = child.stdin.take() {
         if let Some(data) = input {
-            stdin.write_all(data).await.map_err(|e| e.to_string())?;
+            stdin.write_all(data).await?;
         }
         drop(stdin);
     }
     let out = child
         .wait_with_output()
         .await
-        .map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;
+        .map_err(|e| Error::Ssh(format!("No se pudo ejecutar ssh: {e}")))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { "SSH falló".into() } else { err });
+        return Err(Error::Ssh(if err.is_empty() { "SSH falló".into() } else { err }));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }

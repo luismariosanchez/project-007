@@ -6,9 +6,11 @@ use crate::{
     defaults,
     util::{now, origin_key},
 };
+use crate::error::{Error, Result};
 
+/// Esquema inicial (migración 1). Usa `IF NOT EXISTS` para que las bases creadas antes de
+/// que existieran las migraciones (`user_version = 0`) la den por aplicada sin perder nada.
 pub(crate) const SCHEMA: &str = "
-PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS apps(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -31,6 +33,11 @@ CREATE INDEX IF NOT EXISTS apps_origin ON apps(origin);
 CREATE TABLE IF NOT EXISTS ignored(origin TEXT PRIMARY KEY, name TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
+
+/// Migraciones en orden: la posición + 1 es el `user_version` que deja cada una.
+/// Para cambiar el esquema se añade una al final (p. ej. `"ALTER TABLE apps ADD COLUMN x TEXT;"`);
+/// nunca se edita una que ya se haya publicado.
+const MIGRATIONS: &[&str] = &[SCHEMA];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -139,9 +146,22 @@ pub struct Ignored {
 }
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let c = Connection::open(path)?;
-    c.execute_batch(SCHEMA)?;
+    let mut c = Connection::open(path)?;
+    c.execute_batch("PRAGMA journal_mode=WAL;")?;
+    migrate(&mut c)?;
     Ok(c)
+}
+
+/// Aplica las migraciones que falten, cada una en su transacción junto con su `user_version`.
+fn migrate(c: &mut Connection) -> rusqlite::Result<()> {
+    let current: usize = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        let tx = c.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 fn row_to_app(r: &Row) -> rusqlite::Result<AppEntry> {
@@ -182,8 +202,8 @@ pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<AppEntry>> {
     .optional()
 }
 
-pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
-    let origin = origin_key(&a.url).ok_or("URL no válida")?;
+pub fn insert(c: &Connection, a: &NewApp) -> Result<i64> {
+    let origin = origin_key(&a.url).ok_or_else(|| Error::validation("URL no válida"))?;
     let category = if a.category.trim().is_empty() {
         defaults::CATEGORY.to_string()
     } else {
@@ -191,8 +211,7 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
     };
     let source = if a.source.is_empty() { "manual" } else { &a.source };
     let sort: i64 = c
-        .query_row("SELECT COALESCE(MAX(sort),0)+1 FROM apps", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+        .query_row("SELECT COALESCE(MAX(sort),0)+1 FROM apps", [], |r| r.get(0))?;
     c.execute(
         "INSERT INTO apps(name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13,?14)",
@@ -212,65 +231,59 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
             sort,
             now()
         ],
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     Ok(c.last_insert_rowid())
 }
 
-pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<(), String> {
-    let e = |e: rusqlite::Error| e.to_string();
+pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<()> {
     if let Some(v) = &p.name {
-        c.execute("UPDATE apps SET name=?1 WHERE id=?2", params![v.trim(), id]).map_err(e)?;
+        c.execute("UPDATE apps SET name=?1 WHERE id=?2", params![v.trim(), id])?;
     }
     if let Some(v) = &p.url {
-        let origin = origin_key(v).ok_or("URL no válida")?;
+        let origin = origin_key(v).ok_or_else(|| Error::validation("URL no válida"))?;
         c.execute(
             "UPDATE apps SET url=?1, origin=?2 WHERE id=?3",
             params![v.trim(), origin, id],
-        )
-        .map_err(e)?;
+        )?;
     }
     if let Some(v) = &p.category {
-        c.execute("UPDATE apps SET category=?1 WHERE id=?2", params![v.trim(), id]).map_err(e)?;
+        c.execute("UPDATE apps SET category=?1 WHERE id=?2", params![v.trim(), id])?;
     }
     if let Some(v) = &p.icon_key {
-        c.execute("UPDATE apps SET icon_key=?1 WHERE id=?2", params![v, id]).map_err(e)?;
+        c.execute("UPDATE apps SET icon_key=?1 WHERE id=?2", params![v, id])?;
     }
     if let Some(v) = p.pinned {
-        c.execute("UPDATE apps SET pinned=?1 WHERE id=?2", params![v as i64, id]).map_err(e)?;
+        c.execute("UPDATE apps SET pinned=?1 WHERE id=?2", params![v as i64, id])?;
     }
     Ok(())
 }
 
 /// Borra una app. Si vino del descubrimiento, se recuerda para no volver a añadirla.
-pub fn delete(c: &Connection, id: i64) -> Result<(), String> {
-    if let Some(a) = get(c, id).map_err(|e| e.to_string())? {
+pub fn delete(c: &Connection, id: i64) -> Result<()> {
+    if let Some(a) = get(c, id)? {
         if a.source != "manual" {
             c.execute(
                 "INSERT OR REPLACE INTO ignored(origin,name,created_at) VALUES(?1,?2,?3)",
                 params![a.origin, a.name, now()],
-            )
-            .map_err(|e| e.to_string())?;
+            )?;
         }
-        c.execute("DELETE FROM apps WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM apps WHERE id=?1", [id])?;
     }
     Ok(())
 }
 
-pub fn reorder(c: &mut Connection, ids: &[i64]) -> Result<(), String> {
-    let tx = c.transaction().map_err(|e| e.to_string())?;
+pub fn reorder(c: &mut Connection, ids: &[i64]) -> Result<()> {
+    let tx = c.transaction()?;
     for (i, id) in ids.iter().enumerate() {
-        tx.execute("UPDATE apps SET sort=?1 WHERE id=?2", params![i as i64, id])
-            .map_err(|e| e.to_string())?;
+        tx.execute("UPDATE apps SET sort=?1 WHERE id=?2", params![i as i64, id])?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(Error::from)
 }
 
-pub fn mark_seen(c: &Connection) -> Result<(), String> {
+pub fn mark_seen(c: &Connection) -> Result<()> {
     c.execute("UPDATE apps SET is_new=0 WHERE is_new=1", [])
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 pub fn find_by_origin(c: &Connection, origin: &str) -> Option<AppEntry> {
@@ -311,10 +324,10 @@ pub fn ignored_list(c: &Connection) -> rusqlite::Result<Vec<Ignored>> {
     rows.collect()
 }
 
-pub fn unignore(c: &Connection, origin: &str) -> Result<(), String> {
+pub fn unignore(c: &Connection, origin: &str) -> Result<()> {
     c.execute("DELETE FROM ignored WHERE origin=?1", [origin])
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 pub fn load_settings(c: &Connection) -> Settings {
@@ -343,11 +356,11 @@ pub struct ConfigExport {
     pub apps: Vec<NewApp>,
 }
 
-pub fn export_config(c: &Connection) -> Result<ConfigExport, String> {
-    let apps = list(c).map_err(|e| e.to_string())?;
+pub fn export_config(c: &Connection, settings: Settings) -> Result<ConfigExport> {
+    let apps = list(c)?;
     Ok(ConfigExport {
         version: 1,
-        settings: load_settings(c),
+        settings,
         apps: apps
             .into_iter()
             .map(|a| NewApp {
@@ -367,11 +380,9 @@ pub fn export_config(c: &Connection) -> Result<ConfigExport, String> {
     })
 }
 
-/// Importa ajustes y añade las apps cuyo origen aún no exista. Devuelve cuántas apps se añadieron.
-pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) -> Result<usize, String> {
-    if with_settings {
-        save_settings(c, &cfg.settings)?;
-    }
+/// Añade las apps cuyo origen aún no exista (los ajustes los guarda `AppState::save_settings`).
+/// Devuelve cuántas apps se añadieron.
+pub fn import_config(c: &Connection, cfg: &ConfigExport) -> Result<usize> {
     let mut added = 0;
     for a in &cfg.apps {
         let Some(origin) = origin_key(&a.url) else { continue };
@@ -383,12 +394,49 @@ pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) ->
     Ok(added)
 }
 
-pub fn save_settings(c: &Connection, s: &Settings) -> Result<(), String> {
-    let v = serde_json::to_string(s).map_err(|e| e.to_string())?;
+pub fn save_settings(c: &Connection, s: &Settings) -> Result<()> {
+    let v = serde_json::to_string(s)?;
     c.execute(
         "INSERT OR REPLACE INTO settings(key,value) VALUES('settings',?1)",
         [v],
     )
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(Error::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user_version(c: &Connection) -> usize {
+        c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    fn tables(c: &Connection) -> Vec<String> {
+        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).filter(|t: &String| !t.starts_with("sqlite_")).collect()
+    }
+
+    #[test]
+    fn new_database_gets_every_migration() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+        assert_eq!(tables(&c), ["apps", "ignored", "settings"]);
+        // Volver a abrir no repite nada.
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn existing_database_keeps_its_data() {
+        // Base creada por una versión sin migraciones: tablas hechas y user_version = 0.
+        let mut c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute("INSERT INTO ignored(origin,name,created_at) VALUES('http://a:1','A',1)", []).unwrap();
+        assert_eq!(user_version(&c), 0);
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+        assert_eq!(ignored_list(&c).unwrap().len(), 1);
+    }
 }

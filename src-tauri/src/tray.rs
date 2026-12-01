@@ -2,7 +2,7 @@
 //! y un punto rojo en el icono cuando algo no responde.
 
 use serde_json::json;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use tauri::{
     image::Image,
     menu::{IconMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -10,7 +10,12 @@ use tauri::{
     AppHandle, Manager, Wry,
 };
 
-use crate::{db, discovery, launcher, monitor, winshell, AppState};
+use crate::{
+    db,
+    deeplink::send_cmd,
+    discovery::{self, docker},
+    launcher, monitor, winshell, AppState,
+};
 
 const ID: &str = "tray";
 const MAX_APPS: usize = 12;
@@ -36,8 +41,6 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     refresh(app);
     Ok(())
 }
-
-use crate::deeplink::send_cmd;
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
@@ -123,12 +126,10 @@ pub fn refresh(app: &AppHandle) {
 
 fn try_refresh(app: &AppHandle) -> tauri::Result<()> {
     let st = app.state::<AppState>();
-    let (apps, settings) = {
-        let c = st.db.lock().unwrap();
-        (db::list(&c).unwrap_or_default(), db::load_settings(&c))
-    };
-    let status = st.status.lock().unwrap().clone();
-    let containers = st.containers.lock().unwrap().clone();
+    let apps = db::list(&st.db.lock()).unwrap_or_default();
+    let settings = st.settings();
+    let status = st.status.lock().clone();
+    let containers = st.containers.lock().clone();
     let ssh = !settings.ssh_target.trim().is_empty();
 
     let checked = apps.iter().filter(|a| status.contains_key(&a.id)).count();
@@ -197,7 +198,7 @@ fn try_refresh(app: &AppHandle) -> tauri::Result<()> {
         }
     }
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = LAST.lock();
         if *last == sig {
             return Ok(());
         }
@@ -280,5 +281,3 @@ fn try_refresh(app: &AppHandle) -> tauri::Result<()> {
     }
     Ok(())
 }
-
-use crate::discovery::docker;

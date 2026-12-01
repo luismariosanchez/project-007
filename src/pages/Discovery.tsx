@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconAlertTriangle, IconDeviceDesktop, IconRadar, IconRestore } from "@tabler/icons-react";
 import { api, errorText, hostLabel, type Found, type Ignored } from "../lib/api";
+import { ago } from "../lib/format";
 import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
 import { PageHeader } from "../components/PageHeader";
@@ -11,13 +12,6 @@ const STATE: Record<Found["state"], { label: string; cls: string }> = {
   ignored: { label: "Ignorada", cls: "bg-hover text-faint" },
   available: { label: "Disponible", cls: "bg-ok/15 text-ok" },
 };
-
-function ago(ts: number) {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
-  if (s < 60) return "hace unos segundos";
-  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-  return `hace ${Math.round(s / 3600)} h`;
-}
 
 export function Discovery() {
   const report = useHub((s) => s.report);

@@ -1620,6 +1620,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures",
+ "parking_lot",
  "portable-pty",
  "regex",
  "reqwest 0.12.28",
@@ -1638,6 +1639,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tauri-winrt-notification",
+ "thiserror 2.0.21",
  "tokio",
  "url",
  "windows",

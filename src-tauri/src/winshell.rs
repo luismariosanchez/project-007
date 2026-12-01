@@ -1,7 +1,7 @@
 //! Integración con la barra de tareas de Windows: Jump List (menú del clic derecho en el icono)
 //! e insignia con el número de servicios caídos.
 
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use tauri::{image::Image, AppHandle, Manager};
 
 /// Elemento de la Jump List: título y enlace `homelab://…` que se abre al pulsarlo.
@@ -17,7 +17,7 @@ static LAST_BADGE: Mutex<Option<usize>> = Mutex::new(None);
 pub fn update_jump_list(tasks: Vec<JumpItem>, favorites: Vec<JumpItem>) {
     let sig: String = tasks.iter().chain(&favorites).map(|i| format!("{}|{};", i.title, i.link)).collect();
     {
-        let mut last = LAST_JUMP.lock().unwrap();
+        let mut last = LAST_JUMP.lock();
         if *last == sig {
             return;
         }
@@ -27,7 +27,7 @@ pub fn update_jump_list(tasks: Vec<JumpItem>, favorites: Vec<JumpItem>) {
         #[cfg(windows)]
         if let Err(e) = imp::jump_list(&tasks, &favorites) {
             eprintln!("Jump List: {e}");
-            LAST_JUMP.lock().unwrap().clear();
+            LAST_JUMP.lock().clear();
         }
     });
 }
@@ -35,7 +35,7 @@ pub fn update_jump_list(tasks: Vec<JumpItem>, favorites: Vec<JumpItem>) {
 /// Insignia en el icono de la barra de tareas con el número de caídas (0 = sin insignia).
 pub fn set_badge(app: &AppHandle, down: usize) {
     {
-        let mut last = LAST_BADGE.lock().unwrap();
+        let mut last = LAST_BADGE.lock();
         if *last == Some(down) {
             return;
         }
@@ -143,8 +143,8 @@ mod imp {
         c.cast()
     }
 
-    pub fn jump_list(tasks: &[JumpItem], favorites: &[JumpItem]) -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    pub fn jump_list(tasks: &[JumpItem], favorites: &[JumpItem]) -> crate::error::Result<()> {
+        let exe = std::env::current_exe()?;
         let exe = HSTRING::from(exe.as_os_str());
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -168,7 +168,8 @@ mod imp {
                 list.CommitList()
             })();
             CoUninitialize();
-            r.map_err(|e| e.to_string())
+            // windows::core::Error no tiene variante propia: solo se registra en el log.
+            r.map_err(|e| crate::error::Error::Other(e.to_string()))
         }
     }
 }

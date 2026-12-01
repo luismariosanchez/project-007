@@ -9,16 +9,37 @@
 //! A propósito no hay acciones que cambien nada (reiniciar, parar…): cualquier web podría lanzarlas.
 
 use serde_json::{json, Value};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
 use crate::{db, defaults::UI_LABEL, launcher, AppState};
 
 pub const SCHEME: &str = "homelab";
+
+/// Atiende los enlaces que llegan con el hub abierto y los que lo arrancaron.
+/// En el instalador se registra el esquema; en desarrollo, aquí.
+pub fn setup(app: &tauri::App) {
+    use tauri_plugin_deep_link::DeepLinkExt;
+
+    let dl = app.deep_link();
+    #[cfg(windows)]
+    if let Err(e) = dl.register_all() {
+        eprintln!("No se pudo registrar homelab://: {e}");
+    }
+    let h = app.handle().clone();
+    dl.on_open_url(move |ev| {
+        for u in ev.urls() {
+            handle(&h, &u);
+        }
+    });
+    if let Ok(Some(urls)) = dl.get_current() {
+        for u in urls {
+            handle(app.handle(), &u);
+        }
+    }
+}
 
 /// La interfaz aún no escucha: las órdenes esperan aquí hasta que llame a `ui_ready`.
 static UI_READY: AtomicBool = AtomicBool::new(false);
@@ -30,7 +51,7 @@ pub fn send_cmd(app: &AppHandle, cmd: Value) {
     if UI_READY.load(Ordering::SeqCst) {
         let _ = app.emit_to(UI_LABEL, "hub-cmd", cmd);
     } else {
-        PENDING.lock().unwrap().push(cmd);
+        PENDING.lock().push(cmd);
     }
 }
 
@@ -38,7 +59,7 @@ pub fn send_cmd(app: &AppHandle, cmd: Value) {
 #[tauri::command]
 pub fn ui_ready() -> Vec<Value> {
     UI_READY.store(true, Ordering::SeqCst);
-    std::mem::take(&mut *PENDING.lock().unwrap())
+    std::mem::take(&mut *PENDING.lock())
 }
 
 fn decode(s: &str) -> String {
@@ -59,7 +80,7 @@ pub fn handle(app: &AppHandle, url: &Url) {
         "open" => {
             let apps = {
                 let st = app.state::<AppState>();
-                let c = st.db.lock().unwrap();
+                let c = st.db.lock();
                 db::list(&c).unwrap_or_default()
             };
             let wanted = arg.to_lowercase();

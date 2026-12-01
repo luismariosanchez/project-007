@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::{collections::HashMap, sync::LazyLock};
 
 use crate::ssh::ssh;
+use crate::error::{Error, Result};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -89,7 +90,7 @@ fn parse_containers(out: &str) -> Vec<Container> {
     list
 }
 
-pub async fn list(target: &str) -> Result<Vec<Container>, String> {
+pub async fn list(target: &str) -> Result<Vec<Container>> {
     let out = ssh(target, "docker ps -a --no-trunc --format '{{json .}}'").await?;
     Ok(parse_containers(&out))
 }
@@ -178,7 +179,7 @@ pub struct ServerInfo {
     pub proxy_routes: Vec<ProxyRoute>,
 }
 
-pub async fn server_info(target: &str) -> Result<ServerInfo, String> {
+pub async fn server_info(target: &str) -> Result<ServerInfo> {
     let out = ssh(
         target,
         "hostname; echo '@@SS'; (ss -Htln 2>/dev/null || true); \
@@ -226,6 +227,61 @@ pub fn container_for_title<'a>(title: &str, list: &'a [Container]) -> Option<&'a
         .map(|(_, c)| c)
 }
 
+
+pub async fn action(target: &str, name: &str, action: &str) -> Result<String> {
+    if !valid_name(name) {
+        return Err(Error::validation("Nombre de contenedor no válido"));
+    }
+    let cmd = match action {
+        "restart" | "start" | "stop" => format!("docker {action} {name}"),
+        _ => return Err(Error::validation("Acción no válida")),
+    };
+    ssh(target, &cmd).await
+}
+
+pub async fn logs(target: &str, name: &str, tail: u32) -> Result<String> {
+    if !valid_name(name) {
+        return Err(Error::validation("Nombre de contenedor no válido"));
+    }
+    ssh(target, &format!("docker logs --tail {} {name} 2>&1", tail.min(2000))).await
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub cpu: String,
+    pub mem: String,
+    pub mem_perc: String,
+    pub net: String,
+    pub status: String,
+}
+
+pub async fn stats(target: &str, name: &str) -> Result<Stats> {
+    if !valid_name(name) {
+        return Err(Error::validation("Nombre de contenedor no válido"));
+    }
+    let out = ssh(
+        target,
+        &format!(
+            "docker stats --no-stream --format '{{{{json .}}}}' {name}; docker ps -a --filter name=^{name}$ --format '{{{{.Status}}}}'"
+        ),
+    )
+    .await?;
+    let mut lines = out.lines();
+    let v: Value = lines
+        .next()
+        .and_then(|l| serde_json::from_str(l).ok())
+        .unwrap_or(Value::Null);
+    let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("-").to_string();
+    Ok(Stats {
+        cpu: g("CPUPerc"),
+        mem: g("MemUsage"),
+        mem_perc: g("MemPerc"),
+        net: g("NetIO"),
+        status: lines.next().unwrap_or("").trim().to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,58 +322,4 @@ servidor.tailnet.ts.net:8445 {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\tr
         assert_eq!(container_for_title("Manga Visor · Mis mangas", &list).map(|c| c.name.as_str()), Some("site-manga_visor"));
         assert!(container_for_title("Homarr", &list).is_none());
     }
-}
-
-pub async fn action(target: &str, name: &str, action: &str) -> Result<String, String> {
-    if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
-    }
-    let cmd = match action {
-        "restart" | "start" | "stop" => format!("docker {action} {name}"),
-        _ => return Err("Acción no válida".into()),
-    };
-    ssh(target, &cmd).await
-}
-
-pub async fn logs(target: &str, name: &str, tail: u32) -> Result<String, String> {
-    if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
-    }
-    ssh(target, &format!("docker logs --tail {} {name} 2>&1", tail.min(2000))).await
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct Stats {
-    pub cpu: String,
-    pub mem: String,
-    pub mem_perc: String,
-    pub net: String,
-    pub status: String,
-}
-
-pub async fn stats(target: &str, name: &str) -> Result<Stats, String> {
-    if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
-    }
-    let out = ssh(
-        target,
-        &format!(
-            "docker stats --no-stream --format '{{{{json .}}}}' {name}; docker ps -a --filter name=^{name}$ --format '{{{{.Status}}}}'"
-        ),
-    )
-    .await?;
-    let mut lines = out.lines();
-    let v: Value = lines
-        .next()
-        .and_then(|l| serde_json::from_str(l).ok())
-        .unwrap_or(Value::Null);
-    let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("-").to_string();
-    Ok(Stats {
-        cpu: g("CPUPerc"),
-        mem: g("MemUsage"),
-        mem_perc: g("MemPerc"),
-        net: g("NetIO"),
-        status: lines.next().unwrap_or("").trim().to_string(),
-    })
 }
