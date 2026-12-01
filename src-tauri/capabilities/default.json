@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permisos de la interfaz del hub",
-  "windows": ["main"],
+  "windows": ["main", "launcher"],
   "webviews": ["ui"],
-  "permissions": ["core:default", "notification:default", "opener:default"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "notification:default", "opener:default"]
 }

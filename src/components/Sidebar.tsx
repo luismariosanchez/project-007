@@ -1,11 +1,11 @@
-import { IconBrandDocker, IconLayoutGrid, IconRadar, IconRocket, IconSettings, type Icon } from "@tabler/icons-react";
-import { useHub, type View } from "../lib/store";
+import { IconBrandDocker, IconCompass, IconFolder, IconHome, IconLayoutGridFilled, IconSettings, type Icon } from "@tabler/icons-react";
+import { useHub, VIEW_LABELS, type View } from "../lib/store";
 
-const ITEMS: { view: View; icon: Icon; label: string }[] = [
-  { view: "home", icon: IconLayoutGrid, label: "Inicio" },
-  { view: "projects", icon: IconRocket, label: "Proyectos" },
-  { view: "discovery", icon: IconRadar, label: "Descubrimiento" },
-  { view: "docker", icon: IconBrandDocker, label: "Docker" },
+const ITEMS: { view: View; icon: Icon }[] = [
+  { view: "home", icon: IconHome },
+  { view: "projects", icon: IconFolder },
+  { view: "discovery", icon: IconCompass },
+  { view: "docker", icon: IconBrandDocker },
 ];
 
 export function Sidebar() {
@@ -14,41 +14,38 @@ export function Sidebar() {
   const setView = useHub((s) => s.setView);
   const newCount = useHub((s) => s.apps.filter((a) => a.isNew).length);
 
-  const item = (v: View, I: Icon, label: string, badge = 0) => {
-    const on = active === "home" && view === v;
+  const item = (target: View, ItemIcon: Icon, badge = 0) => {
+    const selected = active === "home" && view === target;
+    const label = VIEW_LABELS[target];
     return (
       <button
-        key={v}
-        onClick={() => setView(v)}
-        aria-label={label}
-        aria-current={on ? "page" : undefined}
-        className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
-          on ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-fg"
+        key={target}
+        onClick={() => setView(target)}
+        aria-current={selected ? "page" : undefined}
+        className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition-colors ${
+          selected ? "bg-accent-soft font-semibold text-accent" : "font-medium text-fg/85 hover:bg-hover hover:text-fg"
         }`}
       >
-        {/* Indicador de sección activa */}
-        <span
-          className={`absolute -left-2 top-1/2 w-[3px] -translate-y-1/2 rounded-r-full bg-accent transition-all ${on ? "h-5" : "h-0"}`}
-        />
-        <I size={20} stroke={on ? 2 : 1.75} />
-        {badge > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white ring-2 ring-panel">
-            {badge}
-          </span>
-        )}
-        {/* Tooltip */}
-        <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-md bg-elevated px-2 py-1 text-[12px] text-fg opacity-0 shadow-pop transition-opacity delay-0 group-hover:opacity-100 group-hover:delay-300">
-          {label}
-        </span>
+        <ItemIcon size={21} stroke={1.6} className="shrink-0" />
+        <span className="flex-1">{label}</span>
+        {badge > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent">{badge}</span>}
       </button>
     );
   };
 
   return (
-    <nav className="flex w-14 shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel py-2.5">
-      {ITEMS.map((i) => item(i.view, i.icon, i.label, i.view === "discovery" ? newCount : 0))}
-      <div className="flex-1" />
-      {item("settings", IconSettings, "Ajustes")}
-    </nav>
+    <aside className="flex w-[216px] shrink-0 flex-col gap-4 border-r border-line bg-panel px-2.5 pb-3">
+      <div className="flex h-16 shrink-0 items-center gap-3 px-2">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-action text-white shadow-card">
+          <IconLayoutGridFilled size={20} aria-hidden="true" />
+        </span>
+        <span className="whitespace-nowrap font-display text-[17px] font-bold tracking-tight">Homelab Hub</span>
+      </div>
+      <nav aria-label="Navegación principal" className="flex min-h-0 flex-1 flex-col gap-1">
+        {ITEMS.map(({ view, icon }) => item(view, icon, view === "discovery" ? newCount : 0))}
+        <div className="flex-1" />
+        {item("settings", IconSettings)}
+      </nav>
+    </aside>
   );
 }

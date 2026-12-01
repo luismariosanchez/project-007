@@ -1,9 +1,150 @@
 import { useEffect, useRef, useState } from "react";
-import { IconCheck, IconDownload, IconPlugConnected, IconUpload } from "@tabler/icons-react";
-import { api, errorText, type Settings } from "../lib/api";
+import { IconCheck, IconDeviceDesktop, IconDownload, IconMoon, IconPlugConnected, IconRefresh, IconSun, IconUpload } from "@tabler/icons-react";
+import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
+import { api, errorText, type Settings, type UpdateInfo } from "../lib/api";
 import { useHub } from "../lib/store";
 
+const THEMES = [
+  { value: "light", label: "Claro", icon: IconSun },
+  { value: "dark", label: "Oscuro", icon: IconMoon },
+  { value: "system", label: "Sistema", icon: IconDeviceDesktop },
+] as const;
+
 export function SettingsPage() {
+  const theme = useHub((s) => s.theme);
+  const setTheme = useHub((s) => s.setTheme);
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6 px-8 py-8">
+      <h1 className="page-title">Ajustes</h1>
+      <section className="surface flex flex-wrap items-center justify-between gap-3 p-5">
+        <h2 id="appearance-title" className="section-title">Apariencia</h2>
+        <fieldset aria-labelledby="appearance-title" className="grid grid-cols-3 gap-0.5 rounded-xl bg-hover p-1">
+          {THEMES.map(({ value, label, icon: ThemeIcon }) => (
+            <label key={value} className="cursor-pointer">
+              <input type="radio" name="theme" value={value} className="peer sr-only" checked={theme === value} onChange={() => setTheme(value)} />
+              <span className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted transition-colors peer-checked:bg-card peer-checked:text-accent peer-checked:shadow-card peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
+                <ThemeIcon size={15} stroke={1.75} aria-hidden="true" />
+                {label}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      </section>
+      <ServerSettings />
+      <UpdatesSection />
+    </div>
+  );
+}
+
+/** Versión instalada y actualizaciones (firmadas, desde GitHub Releases). */
+function UpdatesSection() {
+  const [version, setVersion] = useState("");
+  const [state, setState] = useState<
+    | { k: "idle" }
+    | { k: "checking" }
+    | { k: "latest" }
+    | { k: "available"; info: UpdateInfo }
+    | { k: "installing"; pct: number | null }
+    | { k: "error"; text: string }
+  >({ k: "idle" });
+
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+    const un = listen<{ done: number; total: number | null }>("update-progress", (e) =>
+      setState({ k: "installing", pct: e.payload.total ? Math.round((e.payload.done / e.payload.total) * 100) : null }),
+    );
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  const check = async () => {
+    setState({ k: "checking" });
+    try {
+      const info = await api.updateCheck();
+      setState(info ? { k: "available", info } : { k: "latest" });
+    } catch (e) {
+      setState({ k: "error", text: errorText(e) });
+    }
+  };
+
+  const install = async () => {
+    setState({ k: "installing", pct: null });
+    try {
+      await api.updateInstall();
+    } catch (e) {
+      setState({ k: "error", text: errorText(e) });
+    }
+  };
+
+  return (
+    <section className="surface flex flex-col gap-3 p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="section-title">Actualizaciones</h2>
+          <p className="text-[12px] text-faint">Versión instalada: {version || "…"}. El hub busca versiones nuevas solo y te avisa.</p>
+        </div>
+        <button type="button" className="btn" onClick={check} disabled={state.k === "checking" || state.k === "installing"}>
+          <IconRefresh size={15} className={state.k === "checking" ? "animate-spin" : ""} />
+          Buscar actualizaciones
+        </button>
+      </div>
+      {state.k === "latest" && <p className="text-[13px] text-ok">Tienes la última versión.</p>}
+      {state.k === "error" && <p className="select-text text-[13px] text-bad">{state.text}</p>}
+      {state.k === "available" && (
+        <div className="flex flex-col gap-2 rounded-lg bg-accent-soft p-3">
+          <p className="text-[13px] font-medium">Homelab Hub {state.info.version} disponible</p>
+          {state.info.notes && <p className="select-text whitespace-pre-wrap text-[12px] text-muted">{state.info.notes}</p>}
+          <div>
+            <button type="button" className="btn-primary" onClick={install}>
+              Instalar y reiniciar
+            </button>
+          </div>
+        </div>
+      )}
+      {state.k === "installing" && (
+        <p className="text-[13px] text-muted">Descargando e instalando{state.pct !== null ? `… ${state.pct} %` : "…"} El hub se reiniciará solo.</p>
+      )}
+    </section>
+  );
+}
+
+/** Iniciar con Windows: lo guarda el propio sistema (no va con el resto de ajustes). */
+function AutostartToggle() {
+  const toast = useHub((s) => s.toast);
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    api.autostartGet().then(setOn).catch(() => setOn(false));
+  }, []);
+  return (
+    <label className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-hover/60">
+      <span>
+        Iniciar con Windows <span className="text-faint">(escondido en la bandeja)</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        disabled={on === null}
+        checked={!!on}
+        onChange={async (e) => {
+          const v = e.target.checked;
+          try {
+            await api.autostartSet(v);
+            setOn(v);
+            toast(v ? "El hub se abrirá al iniciar sesión" : "El hub ya no se abrirá al iniciar sesión");
+          } catch (err) {
+            toast(errorText(err), "error");
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function ServerSettings() {
   const toast = useHub((s) => s.toast);
   const [s, setS] = useState<Settings | null>(null);
   const [hosts, setHosts] = useState("");
@@ -14,14 +155,16 @@ export function SettingsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api.getSettings().then((v) => {
-      setS(v);
-      setHosts(v.scanHosts.join(", "));
-      setPorts(v.extraPorts.join(", "));
-    });
+    api.getSettings()
+      .then((v) => {
+        setS(v);
+        setHosts(v.scanHosts.join(", "));
+        setPorts(v.extraPorts.join(", "));
+      })
+      .catch((e) => setError(errorText(e)));
   }, []);
 
-  if (!s) return null;
+  if (!s) return error ? <p className="alert-bad" role="alert">{error}</p> : null;
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v });
 
   const build = (): Settings | null => {
@@ -51,9 +194,10 @@ export function SettingsPage() {
     const v = build();
     if (!v) return;
     try {
-      await api.saveSettings(v);
+      const warning = await api.saveSettings(v);
       setS(v);
-      toast("Ajustes guardados");
+      if (warning) toast(warning, "error");
+      else toast("Ajustes guardados");
     } catch (err) {
       setError(errorText(err));
     }
@@ -116,7 +260,7 @@ export function SettingsPage() {
     </label>
   );
 
-  const toggle = (k: "autoAdd" | "notify" | "scanEnabled" | "scanSelf", label: string) => (
+  const toggle = (k: "autoAdd" | "notify" | "scanEnabled" | "scanSelf" | "notifyDown", label: string) => (
     <label className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-hover/60">
       {label}
       <input type="checkbox" role="switch" className="switch" checked={s[k]} onChange={(e) => set(k, e.target.checked)} />
@@ -124,9 +268,7 @@ export function SettingsPage() {
   );
 
   return (
-    <form onSubmit={save} className="mx-auto flex max-w-2xl flex-col gap-6 px-8 py-7">
-      <h1 className="page-title">Ajustes</h1>
-
+    <form onSubmit={save} className="flex flex-col gap-6">
       <section className="surface flex flex-col gap-4 p-5">
         <h2 className="section-title">Docker por SSH</h2>
         {field(
@@ -158,9 +300,20 @@ export function SettingsPage() {
       </section>
 
       <section className="surface flex flex-col gap-4 p-5">
+        <h2 className="section-title">Escritorio</h2>
+        {field(
+          "Atajo global del buscador",
+          "Abre el buscador desde cualquier sitio de Windows, aunque el hub esté en la bandeja. Ejemplos: Alt+Space, Ctrl+Shift+Space, Super+J. Vacío = desactivado.",
+          <input className="field" value={s.globalHotkey} onChange={(e) => set("globalHotkey", e.target.value)} placeholder="Alt+Space" spellCheck={false} />,
+        )}
+        <AutostartToggle />
+        {toggle("notifyDown", "Avisar si una app deja de responder, un contenedor se cae o termina un despliegue")}
+      </section>
+
+      <section className="surface flex flex-col gap-4 p-5">
         <h2 className="section-title">Descubrimiento</h2>
         {toggle("autoAdd", "Añadir solas las apps nuevas a la pantalla de inicio")}
-        {toggle("notify", "Avisar con una notificación de Windows")}
+        {toggle("notify", "Avisar con una notificación de Windows de las apps nuevas")}
         {toggle("scanEnabled", "Escanear puertos de los equipos de Tailscale")}
         {toggle("scanSelf", "Incluir este PC en el escaneo")}
         {field(

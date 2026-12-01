@@ -9,7 +9,7 @@ use std::{
     collections::HashSet,
     sync::{LazyLock, Mutex},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{discovery::docker, util::hidden_cmd};
@@ -508,16 +508,44 @@ pub async fn create(app: &AppHandle, srv: &Srv, r: CreateRequest) -> Res<u16> {
     Ok(port)
 }
 
+/// Barra de progreso animada en el icono de la barra de tareas mientras hay despliegues.
+fn taskbar_progress(app: &AppHandle, busy: bool) {
+    use tauri::window::{ProgressBarState, ProgressBarStatus};
+    if let Some(w) = app.get_window("main") {
+        let status = if busy { ProgressBarStatus::Indeterminate } else { ProgressBarStatus::None };
+        let _ = w.set_progress_bar(ProgressBarState { status: Some(status), progress: None });
+    }
+}
+
 /// Lanza `deploy.sh <nombre>` y retransmite su salida en eventos `project-log`.
 pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
     valid_name(name)?;
     if !DEPLOYING.lock().unwrap().insert(name.to_string()) {
         return Err("Ya hay un despliegue de este proyecto en marcha".into());
     }
+    taskbar_progress(app, true);
     let result = deploy_inner(app, srv, name).await;
     DEPLOYING.lock().unwrap().remove(name);
+    taskbar_progress(app, !DEPLOYING.lock().unwrap().is_empty());
     let ok = matches!(result, Ok(true));
     let _ = app.emit("project-done", json!({ "name": name, "ok": ok }));
+    // Si estás en otra cosa, que te enteres igual.
+    let focused = app
+        .get_window("main")
+        .and_then(|w| Some(w.is_visible().ok()? && w.is_focused().ok()?))
+        .unwrap_or(false);
+    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_down;
+    if !focused && enabled {
+        let (title, body) = if ok {
+            (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())
+        } else {
+            (
+                format!("Falló el despliegue de {name}"),
+                result.as_ref().err().cloned().unwrap_or_else(|| "Pulsa para ver el registro.".into()),
+            )
+        };
+        crate::notify::send(app, title, body, Some(json!({ "type": "view", "view": "projects" })));
+    }
     result
 }
 

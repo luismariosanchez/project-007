@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 /** Cabecera común de las páginas: título, subtítulo y acciones a la derecha. */
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end gap-3">
+    <header className="flex flex-wrap items-center gap-x-5 gap-y-3">
       <div className="min-w-0 flex-1">
         <h1 className="page-title">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
+        {subtitle && <div className="mt-1.5 text-[15px] text-muted">{subtitle}</div>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </header>

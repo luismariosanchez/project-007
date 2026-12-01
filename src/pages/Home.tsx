@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, arrayMove, rectSortingStrategy } from "@dnd-kit/sortable";
-import { IconPlus, IconRadar, IconSearch, IconSparkles, IconStarFilled, IconX } from "@tabler/icons-react";
+import { SortableContext, arrayMove, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { IconLoader2, IconPlus, IconRadar, IconSearch, IconSparkles, IconStar, IconX } from "@tabler/icons-react";
 import { api, errorText, type AppEntry } from "../lib/api";
 import { CATEGORY_ORDER } from "../lib/icons";
 import { useHub } from "../lib/store";
-import { AppCard } from "../components/AppCard";
+import { AppRow } from "../components/AppRow";
 import { AppDialog } from "../components/AppDialog";
 import { EmptyState, PageHeader } from "../components/PageHeader";
 
@@ -61,34 +61,38 @@ export function Home() {
     apps.length === 0 ? (
       "Todas las webs y apps de tu servidor en un solo sitio."
     ) : (
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span>
           {apps.length} {apps.length === 1 ? "app" : "apps"}
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="dot dot-ok" />
+        <span className="h-4 w-px bg-line-strong" aria-hidden="true" />
+        <span className="flex items-center gap-2">
+          <span className="dot bg-ok" />
           {online} en línea
         </span>
         {down > 0 && (
-          <span className="flex items-center gap-1.5 text-bad">
-            <span className="dot bg-bad" />
-            {down} {down === 1 ? "caída" : "caídas"}
-          </span>
+          <>
+            <span className="h-4 w-px bg-line-strong" aria-hidden="true" />
+            <span className="flex items-center gap-2">
+              <span className="dot bg-bad" />
+              {down} {down === 1 ? "caída" : "caídas"}
+            </span>
+          </>
         )}
       </span>
     );
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-7">
+    <div className="mx-auto flex max-w-6xl flex-col gap-7 px-8 py-9">
       <PageHeader title={greeting()} subtitle={subtitle}>
         {apps.length > 0 && (
           <>
-            <button className="btn" onClick={scan} disabled={discovering}>
-              <IconRadar size={15} className={discovering ? "animate-spin" : ""} />
+            <button className="btn btn-lg" onClick={scan} disabled={discovering}>
+              {discovering ? <IconLoader2 size={19} className="animate-spin" /> : <IconSearch size={19} />}
               {discovering ? "Buscando…" : "Buscar servicios"}
             </button>
-            <button className="btn-primary" onClick={() => setDialog({})}>
-              <IconPlus size={15} />
+            <button className="btn-primary btn-lg" onClick={() => setDialog({})}>
+              <IconPlus size={19} stroke={2.25} />
               Añadir app
             </button>
           </>
@@ -96,11 +100,12 @@ export function Home() {
       </PageHeader>
 
       {apps.length > 0 && (
-        <div className="flex h-10 items-center gap-2 rounded-xl border border-line bg-card px-3 shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
-          <IconSearch size={16} className="text-faint" />
+        <div className="flex h-12 items-center gap-2.5 rounded-xl border border-line-strong bg-card px-4 shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
+          <IconSearch size={19} className="text-faint" />
           <input
-            className="h-full flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-faint"
-            placeholder="Filtrar por nombre, dirección o categoría…"
+            className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-faint"
+            aria-label="Filtrar apps por nombre, dirección o categoría"
+            placeholder="Filtrar apps…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setFilter("")}
@@ -115,7 +120,7 @@ export function Home() {
 
       {newApps.length > 0 && (
         <div className="flex animate-slide-up items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[13px]">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent text-white">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-card text-accent">
             <IconSparkles size={17} />
           </div>
           <span className="flex-1 text-fg">
@@ -152,16 +157,14 @@ export function Home() {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           {sections.map((s) => (
             <section key={s.title} className="flex flex-col gap-3">
-              <h3 className="section-title">
-                {s.star && <IconStarFilled size={12} className="text-warn" />}
+              <h2 className="section-title px-1">
+                {s.star && <IconStar size={24} stroke={1.75} className="text-amber-500" aria-hidden="true" />}
                 {s.title}
-                <span className="rounded-full bg-hover px-1.5 py-px text-[10px] font-medium tracking-normal text-muted">{s.items.length}</span>
-                <span className="ml-1 h-px flex-1 bg-line" />
-              </h3>
-              <SortableContext items={s.items.map((a) => a.id)} strategy={rectSortingStrategy}>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(184px,1fr))] gap-3">
+              </h2>
+              <SortableContext items={s.items.map((a) => a.id)} strategy={verticalListSortingStrategy}>
+                <div className="surface">
                   {s.items.map((a) => (
-                    <AppCard key={a.id} app={a} onEdit={(app) => setDialog({ app })} />
+                    <AppRow key={a.id} app={a} onEdit={(app) => setDialog({ app })} />
                   ))}
                 </div>
               </SortableContext>

@@ -7,7 +7,10 @@ App de escritorio para Windows (Tauri 2 + React) que reúne las webs y apps de t
 - **Alta automática**: busca servicios web en los equipos de tu tailnet (Tailscale) y en los contenedores Docker del servidor (por SSH) y los añade solos, con nombre, icono y categoría.
 - **Docker**: lista de contenedores, reiniciar / parar / iniciar, logs y uso de CPU/RAM.
 - **Proyectos**: despliega repos de GitHub en tu servidor (Docker o estático) detrás de Caddy con HTTPS, con redespliegue automático en cada commit. La app puede **preparar el servidor desde cero**.
-- Icono en la bandeja del sistema y notificaciones de Windows al detectar apps nuevas.
+- **Buscador global** (`Alt+Espacio`, configurable en Ajustes): abre apps, contenedores, terminales o URLs desde cualquier sitio de Windows, aunque el hub esté oculto.
+- **Terminal integrada**: SSH al servidor o `docker exec` dentro de un contenedor, en una pestaña del hub.
+- **Bandeja viva**: estado de tus apps favoritas y de las caídas, punto rojo en el icono si algo no responde, y acciones rápidas de Docker (reiniciar, parar, iniciar, terminal). Clic izquierdo = abrir el hub; cerrar la ventana la esconde en la bandeja.
+- **Notificaciones de Windows** al detectar apps nuevas, cuando una app deja de responder (o vuelve), cuando un contenedor se reinicia en bucle o se cae con error, y al terminar un despliegue. Al pulsarlas se abre lo que toca.
 
 Nada está ligado a un servidor concreto: todo se configura desde **Ajustes** y se guarda en `%APPDATA%\com.homelab.hub\hub.db`.
 
@@ -31,6 +34,13 @@ Nada está ligado a un servidor concreto: todo se configura desde **Ajustes** y 
 npm install
 npm run tauri dev      # desarrollo
 npm run tauri build    # instalador .msi / .exe en src-tauri/target/release/bundle
+```
+
+El instalador va firmado para el actualizador, así que `tauri build` necesita tu clave. En PowerShell, antes de compilar:
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\homelab-hub.key"
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
 ```
 
 1. **SSH sin contraseña** (una vez):
@@ -109,12 +119,55 @@ Para que el timer funcione sin sesión abierta: `sudo loginctl enable-linger $US
 | `hub.url=https://jellyfin.midominio.com` | URL explícita (p. ej. detrás de un proxy inverso) |
 | `hub.hide=true` | No añadirlo nunca |
 
+## Integración con Windows
+
+- **Iniciar con Windows** (Ajustes → Escritorio): arranca escondido en la bandeja.
+- **Una sola copia**: abrir el hub otra vez trae al frente la ventana que ya está abierta.
+- **Recuerda el tamaño y la posición** de la ventana.
+- **Barra de tareas**: insignia roja con el número de servicios caídos, barra de progreso durante los despliegues y Jump List (clic derecho en el icono) con buscar, terminal, Docker, proyectos y tus favoritas.
+- **Enlaces `homelab://`** (para accesos directos, Stream Deck, el navegador…):
+
+| Enlace | Qué hace |
+|---|---|
+| `homelab://open/Jellyfin` | Abre una app (por nombre, contenedor o id) |
+| `homelab://search` | Buscador global |
+| `homelab://terminal` · `homelab://terminal/jellyfin` | Terminal del servidor o de un contenedor |
+| `homelab://docker` · `projects` · `settings`… | Ir a una página |
+| `homelab://url?u=https://…` | Abrir una URL en una pestaña |
+
+Los enlaces nunca reinician ni paran nada: cualquier web podría lanzarlos.
+
+## Publicar una versión (y que se actualice sola)
+
+El hub busca versiones nuevas en GitHub Releases al arrancar y cada 6 horas, te avisa con una notificación y se instala desde **Ajustes → Actualizaciones**. Solo instala lo que esté firmado con tu clave.
+
+Una vez:
+
+1. La clave privada está en `C:Users<tú>.taurihomelab-hub.key` (fuera del repo; **no la subas nunca**). Guarda también su contraseña: sin ellas no podrás publicar versiones que los hubs instalados acepten.
+2. En GitHub → *Settings → Secrets and variables → Actions*, crea:
+   - `TAURI_SIGNING_PRIVATE_KEY`: el contenido del archivo `.key`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: su contraseña
+
+Cada versión:
+
+1. Sube el número de versión en `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` y `package.json` (p. ej. `0.2.0`).
+2. Haz commit, y luego crea y sube la etiqueta:
+
+```powershell
+git tag v0.2.0
+git push origin main --tags
+```
+
+El flujo [release.yml](.github/workflows/release.yml) compila el instalador, lo firma y publica el Release con `latest.json`.
+
 ## Atajos
 
-- `Ctrl K`: buscar app o abrir URL
-- `Ctrl W`: cerrar pestaña · `Ctrl Tab`: siguiente pestaña
+- `Alt Espacio` (global): buscador desde cualquier sitio
+- `Ctrl K` / `Ctrl T`: buscar app, contenedor o abrir URL
+- `Ctrl W`: cerrar pestaña · `Ctrl Tab` / `Ctrl Mayús Tab`: pestaña siguiente / anterior
+- `Ctrl F`: buscar en la página · `Ctrl L`: barra de direcciones · `Ctrl +/-/0`: zoom
 
-> Los atajos funcionan cuando el foco está en la interfaz del hub (no dentro de una web abierta).
+Funcionan también con el foco dentro de una web abierta. En una terminal, `Ctrl W/K/L/F` son de la shell: usa `Ctrl Mayús W/K`; copiar y pegar con `Ctrl Mayús C/V` (o `Ctrl C` con texto seleccionado).
 
 ## Desarrollo
 

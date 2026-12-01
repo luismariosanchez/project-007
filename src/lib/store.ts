@@ -1,7 +1,16 @@
 import { create } from "zustand";
-import { api, type AppEntry, type AppStatus, type Report } from "./api";
+import { api, type AppEntry, type AppStatus, type HubCmd, type Report } from "./api";
+import { readTheme, writeTheme, type Theme } from "./theme";
 
-export type View = "home" | "projects" | "discovery" | "docker" | "settings";
+export const VIEW_LABELS = {
+  home: "Inicio",
+  projects: "Proyectos",
+  discovery: "Descubrimiento",
+  docker: "Docker",
+  settings: "Ajustes",
+};
+
+export type View = keyof typeof VIEW_LABELS;
 
 export interface Tab {
   id: string;
@@ -9,7 +18,14 @@ export interface Tab {
   title: string;
   url: string;
   currentUrl: string;
+  /** "term" = terminal SSH (sin webview); por defecto, web. */
+  kind?: "web" | "term";
+  /** Contenedor de la terminal (vacío = el propio servidor). */
+  container?: string;
 }
+
+/** Atajos que funcionan igual desde la interfaz y desde dentro de una web. */
+export type Shortcut = "palette" | "close" | "next" | "prev" | "find" | "address";
 
 interface Toast {
   id: number;
@@ -23,9 +39,16 @@ interface State {
   tabs: Tab[];
   active: string; // "home" o id de pestaña
   view: View;
+  theme: Theme;
   overlays: number;
   infoOpen: boolean;
   paletteOpen: boolean;
+  /** Barra de búsqueda en la página de la pestaña activa. */
+  findOpen: boolean;
+  /** Se incrementa para pedir el foco en la barra de búsqueda (Ctrl F con la barra ya abierta). */
+  findFocus: number;
+  /** Se incrementa para pedir el foco en la barra de direcciones (Ctrl L). */
+  addressFocus: number;
   discovering: boolean;
   report: Report | null;
   toasts: Toast[];
@@ -40,6 +63,7 @@ interface State {
   setProjectDone: (name: string, ok: boolean) => void;
   setStatus: (s: Record<string, AppStatus>) => void;
   setView: (v: View) => void;
+  setTheme: (theme: Theme) => void;
   openApp: (a: AppEntry) => void;
   openUrl: (url: string, title?: string) => void;
   activate: (id: string) => void;
@@ -49,6 +73,10 @@ interface State {
   popOverlay: () => void;
   setInfoOpen: (v: boolean) => void;
   setPaletteOpen: (v: boolean) => void;
+  setFindOpen: (v: boolean) => void;
+  openTerminal: (container?: string) => void;
+  runShortcut: (key: Shortcut) => void;
+  runCmd: (cmd: HubCmd) => Promise<void>;
   setDiscovering: (v: boolean) => void;
   setReport: (r: Report | null) => void;
   toast: (text: string, kind?: Toast["kind"]) => void;
@@ -63,9 +91,13 @@ export const useHub = create<State>((set, get) => ({
   tabs: [],
   active: "home",
   view: "home",
+  theme: readTheme(),
   overlays: 0,
   infoOpen: false,
   paletteOpen: false,
+  findOpen: false,
+  findFocus: 0,
+  addressFocus: 0,
   discovering: false,
   report: null,
   toasts: [],
@@ -83,6 +115,10 @@ export const useHub = create<State>((set, get) => ({
   setProjectDone: (name, ok) => set((s) => ({ projectDone: { ...s.projectDone, [name]: ok } })),
   setStatus: (status) => set({ status }),
   setView: (view) => set({ view, active: "home" }),
+  setTheme: (theme) => {
+    writeTheme(theme);
+    set({ theme });
+  },
 
   openApp: (a) => {
     const existing = get().tabs.find((t) => t.appId === a.id);
@@ -102,15 +138,69 @@ export const useHub = create<State>((set, get) => ({
       active: id,
     }));
   },
-  activate: (id) => set({ active: id }),
+  activate: (id) => set({ active: id, findOpen: false }),
+  openTerminal: (container) => {
+    const id = `tab-term-${++tabCounter}`;
+    const title = container ? `${container} · terminal` : "Servidor · terminal";
+    set((s) => ({ tabs: [...s.tabs, { id, title, url: "", currentUrl: "", kind: "term", container }], active: id }));
+  },
+  runShortcut: (key) => {
+    const st = get();
+    const tab = st.tabs.find((t) => t.id === st.active);
+    const web = tab && tab.kind !== "term";
+    switch (key) {
+      case "palette":
+        return st.setPaletteOpen(!st.paletteOpen);
+      case "close":
+        if (st.active !== "home") st.closeTab(st.active);
+        return;
+      case "next":
+      case "prev": {
+        const ids = ["home", ...st.tabs.map((t) => t.id)];
+        const i = ids.indexOf(st.active);
+        return st.activate(ids[(i + (key === "prev" ? -1 : 1) + ids.length) % ids.length]);
+      }
+      case "find":
+        if (web) set((s) => ({ findOpen: true, findFocus: s.findFocus + 1 }));
+        return;
+      case "address":
+        if (web) set((s) => ({ addressFocus: s.addressFocus + 1 }));
+        return;
+    }
+  },
+  runCmd: async (cmd) => {
+    const st = get();
+    st.setPaletteOpen(false);
+    switch (cmd.type) {
+      case "openApp": {
+        let app = st.apps.find((a) => a.id === cmd.id);
+        if (!app) {
+          await st.loadApps();
+          app = get().apps.find((a) => a.id === cmd.id);
+        }
+        if (app) st.openApp(app);
+        return;
+      }
+      case "openUrl":
+        return st.openUrl(cmd.url);
+      case "view":
+        return st.setView(cmd.view);
+      case "terminal":
+        return st.openTerminal(cmd.container);
+      case "palette":
+        return st.setPaletteOpen(true);
+    }
+  },
   closeTab: (id) => {
     const { tabs, active } = get();
     const idx = tabs.findIndex((t) => t.id === id);
     const rest = tabs.filter((t) => t.id !== id);
     let next = active;
     if (active === id) next = rest[idx - 1]?.id ?? rest[idx]?.id ?? "home";
+    const closing = tabs.find((t) => t.id === id);
     set({ tabs: rest, active: next });
-    api.tabClose(id).catch(() => {});
+    if (closing?.kind === "term") api.termClose(id).catch(() => {});
+    else api.tabClose(id).catch(() => {});
   },
   updateTab: (id, patch) =>
     set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
@@ -118,6 +208,7 @@ export const useHub = create<State>((set, get) => ({
   popOverlay: () => set((s) => ({ overlays: Math.max(0, s.overlays - 1) })),
   setInfoOpen: (infoOpen) => set({ infoOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  setFindOpen: (findOpen) => set({ findOpen }),
   setDiscovering: (discovering) => set({ discovering }),
   setReport: (report) => set({ report }),
   toast: (text, kind = "info") => {

@@ -1,10 +1,16 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import App from "./App";
+import { Launcher } from "./components/Launcher";
+import { useHub } from "./lib/store";
+import { applyTheme } from "./lib/theme";
 import "./index.css";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+applyTheme(useHub.getState().theme);
+
+// La misma interfaz sirve a la ventana principal y al buscador global.
+const isLauncher = getCurrentWebview().label === "launcher";
+if (isLauncher) document.documentElement.classList.add("launcher");
+
+createRoot(document.getElementById("root")!).render(<StrictMode>{isLauncher ? <Launcher /> : <App />}</StrictMode>);

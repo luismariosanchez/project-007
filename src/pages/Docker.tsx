@@ -7,6 +7,7 @@ import {
   IconPlayerStop,
   IconRefresh,
   IconRotateClockwise,
+  IconTerminal2,
 } from "@tabler/icons-react";
 import { api, errorText, type Container } from "../lib/api";
 import { useHub } from "../lib/store";
@@ -17,6 +18,7 @@ export function Docker() {
   const apps = useHub((s) => s.apps);
   const openApp = useHub((s) => s.openApp);
   const setView = useHub((s) => s.setView);
+  const openTerminal = useHub((s) => s.openTerminal);
   const toast = useHub((s) => s.toast);
   const [list, setList] = useState<Container[] | null>(null);
   const [error, setError] = useState("");
@@ -82,6 +84,10 @@ export function Docker() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5 px-8 py-7">
       <PageHeader title="Contenedores" subtitle={list ? `${running} en marcha de ${list.length}` : "Cargando…"}>
+        <button className="btn" onClick={() => openTerminal()} title="Abrir una terminal SSH en el servidor">
+          <IconTerminal2 size={15} />
+          Terminal del servidor
+        </button>
         <button className="btn" onClick={load} disabled={loading}>
           <IconRefresh size={15} className={loading ? "animate-spin" : ""} />
           Actualizar
@@ -113,6 +119,11 @@ export function Docker() {
                   {app && (
                     <button className="icon-btn" title="Abrir" aria-label="Abrir" onClick={() => openApp(app)}>
                       <IconExternalLink size={16} />
+                    </button>
+                  )}
+                  {on && (
+                    <button className="icon-btn" title="Terminal dentro del contenedor" aria-label="Terminal" onClick={() => openTerminal(c.name)}>
+                      <IconTerminal2 size={16} />
                     </button>
                   )}
                   <button className="icon-btn" title="Logs" aria-label="Logs" onClick={() => setLogsFor(c.name)}>

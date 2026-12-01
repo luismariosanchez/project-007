@@ -95,6 +95,10 @@ pub struct Settings {
     pub health_interval_sec: u64,
     /// Carpeta de despliegue de proyectos en el servidor (sites.conf, deploy.sh, Caddy…).
     pub projects_dir: String,
+    /// Atajo global que abre el buscador desde cualquier sitio (vacío = desactivado).
+    pub global_hotkey: String,
+    /// Avisar cuando una app deja de responder o un contenedor se cae.
+    pub notify_down: bool,
 }
 
 pub const DEFAULT_PROJECTS_DIR: &str = "~/webserver";
@@ -113,6 +117,8 @@ impl Default for Settings {
             extra_ports: vec![],
             discovery_interval_min: 10,
             health_interval_sec: 30,
+            global_hotkey: "Alt+Space".into(),
+            notify_down: true,
         }
     }
 }

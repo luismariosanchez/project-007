@@ -1,0 +1,47 @@
+# Publica una versión de Homelab Hub al subir una etiqueta vX.Y.Z:
+# compila el instalador de Windows, lo firma para el actualizador y crea el Release con latest.json.
+#
+# Secretos necesarios en GitHub (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contenido de C:\Users\<tú>\.tauri\homelab-hub.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  la contraseña que le pusiste
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Homelab Hub ${{ github.ref_name }}
+          releaseBody: Descarga el instalador .exe (o .msi). Si ya tienes el hub instalado, se actualizará solo.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

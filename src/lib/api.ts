@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type Channel } from "@tauri-apps/api/core";
 
 export interface AppEntry {
   id: number;
@@ -51,7 +51,28 @@ export interface Settings {
   discoveryIntervalMin: number;
   healthIntervalSec: number;
   projectsDir: string;
+  /** Atajo global que abre el buscador desde cualquier sitio (vacío = desactivado). */
+  globalHotkey: string;
+  /** Avisar si una app deja de responder o un contenedor se cae. */
+  notifyDown: boolean;
 }
+
+export interface UpdateInfo {
+  current: string;
+  version: string;
+  notes: string | null;
+  date: string | null;
+}
+
+export type TermEvent = { t: "data"; d: string } | { t: "exit"; code: number | null };
+
+/** Acciones que llegan desde la bandeja, las notificaciones o el buscador global. */
+export type HubCmd =
+  | { type: "openApp"; id: number }
+  | { type: "openUrl"; url: string }
+  | { type: "view"; view: "home" | "projects" | "discovery" | "docker" | "settings" }
+  | { type: "terminal"; container?: string }
+  | { type: "palette" };
 
 export interface Device {
   name: string;
@@ -176,7 +197,8 @@ export const api = {
   listIgnored: () => invoke<Ignored[]>("list_ignored"),
   unignore: (origin: string) => invoke<void>("unignore", { origin }),
   getSettings: () => invoke<Settings>("get_settings"),
-  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  /** Devuelve un aviso si el atajo global no se pudo registrar. */
+  saveSettings: (settings: Settings) => invoke<string | null>("save_settings", { settings }),
   getStatus: () => invoke<Record<string, AppStatus>>("get_status"),
   refreshStatus: () => invoke<void>("refresh_status"),
   runDiscovery: () => invoke<Report>("run_discovery"),
@@ -184,8 +206,9 @@ export const api = {
   isDiscovering: () => invoke<boolean>("is_discovering"),
   tailscaleDevices: () => invoke<Device[]>("tailscale_devices"),
   dockerList: () => invoke<Container[]>("docker_list"),
-  dockerAction: (name: string, action: "restart" | "start" | "stop") =>
-    invoke<string>("docker_action", { name, action }),
+  dockerCached: () => invoke<Container[] | null>("docker_cached"),
+  dockerAction: (name: string, action: "restart" | "start" | "stop", notify = false) =>
+    invoke<string>("docker_action", { name, action, notify }),
   dockerLogs: (name: string) => invoke<string>("docker_logs", { name }),
   dockerStats: (name: string) => invoke<Stats>("docker_stats", { name }),
   projectsStatus: () => invoke<ProjectsStatus>("projects_status"),
@@ -208,6 +231,22 @@ export const api = {
   tabClose: (label: string) => invoke<void>("tab_close", { label }),
   tabNavigate: (label: string, url: string) => invoke<void>("tab_navigate", { label, url }),
   tabNav: (label: string, action: "back" | "forward" | "reload") => invoke<void>("tab_nav", { label, action }),
+  tabFind: (label: string, text: string, back = false) => invoke<void>("tab_find", { label, text, back }),
+  uiFocus: () => invoke<void>("ui_focus"),
+  termOpen: (id: string, container: string | null, cols: number, rows: number, onEvent: Channel<TermEvent>) =>
+    invoke<void>("term_open", { id, container, cols, rows, onEvent }),
+  termWrite: (id: string, data: string) => invoke<void>("term_write", { id, data }),
+  termResize: (id: string, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
+  termClose: (id: string) => invoke<void>("term_close", { id }),
+  launcherHide: () => invoke<void>("launcher_hide"),
+  launcherResize: (height: number) => invoke<void>("launcher_resize", { height }),
+  showMain: () => invoke<void>("show_main_window"),
+  /** La interfaz ya escucha; devuelve las órdenes que llegaron antes (enlaces homelab://, notificaciones…). */
+  uiReady: () => invoke<HubCmd[]>("ui_ready"),
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
+  autostartGet: () => invoke<boolean>("autostart_get"),
+  autostartSet: (enabled: boolean) => invoke<void>("autostart_set", { enabled }),
 };
 
 export function errorText(e: unknown): string {

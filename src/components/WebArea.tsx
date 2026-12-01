@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconChevronDown,
+  IconChevronUp,
+  IconX,
   IconExternalLink,
   IconInfoCircle,
   IconPinned,
@@ -23,7 +26,10 @@ function rectOf(el: HTMLElement): Bounds {
  */
 export function WebArea() {
   const active = useHub((s) => s.active);
-  const tab = useHub((s) => s.tabs.find((t) => t.id === s.active));
+  const tab = useHub((s) => s.tabs.find((t) => t.id === s.active && t.kind !== "term"));
+  const findOpen = useHub((s) => s.findOpen);
+  const addressFocus = useHub((s) => s.addressFocus);
+  const addressRef = useRef<HTMLInputElement>(null);
   const overlays = useHub((s) => s.overlays);
   const paletteOpen = useHub((s) => s.paletteOpen);
   const infoOpen = useHub((s) => s.infoOpen);
@@ -62,6 +68,14 @@ export function WebArea() {
     if (!editing) setAddress(tab?.currentUrl ?? "");
   }, [tab?.currentUrl, editing]);
 
+  // Ctrl L: a la barra de direcciones.
+  useEffect(() => {
+    if (addressFocus > 0) {
+      addressRef.current?.focus();
+      addressRef.current?.select();
+    }
+  }, [addressFocus]);
+
   if (!tab) return null;
 
   const go = (e: React.FormEvent) => {
@@ -96,6 +110,7 @@ export function WebArea() {
         </button>
         <form onSubmit={go} className="mx-1 min-w-0 flex-1">
           <input
+            ref={addressRef}
             className="h-8 w-full rounded-md border border-line bg-card px-3 text-[13px] text-fg outline-none focus:border-accent"
             value={address}
             onFocus={(e) => {
@@ -124,6 +139,7 @@ export function WebArea() {
           <IconInfoCircle size={17} />
         </button>
       </div>
+      {findOpen && <FindBar label={tab.id} />}
       <div className="flex min-h-0 flex-1">
         <div ref={holeRef} className="relative min-w-0 flex-1 bg-panel">
           {hidden && (
@@ -132,6 +148,54 @@ export function WebArea() {
         </div>
         {infoOpen && <InfoPanel app={app} url={tab.currentUrl} />}
       </div>
+    </div>
+  );
+}
+
+/** Buscar en la página (Ctrl F). Enter = siguiente, Mayús+Enter = anterior, Esc = cerrar. */
+function FindBar({ label }: { label: string }) {
+  const setFindOpen = useHub((s) => s.setFindOpen);
+  const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const findFocus = useHub((s) => s.findFocus);
+  // Al abrirse y cada vez que se vuelve a pulsar Ctrl F.
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [findFocus]);
+
+  const find = (back = false) => {
+    if (text) api.tabFind(label, text, back).catch(() => {});
+  };
+  const close = () => {
+    api.tabFind(label, "").catch(() => {});
+    setFindOpen(false);
+  };
+
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line bg-bg px-2">
+      <input
+        ref={inputRef}
+        className="h-7 w-64 rounded-md border border-line bg-card px-2.5 text-[13px] text-fg outline-none focus:border-accent"
+        placeholder="Buscar en la página"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") find(e.shiftKey);
+          else if (e.key === "Escape") close();
+        }}
+        spellCheck={false}
+      />
+      <button className="icon-btn" onClick={() => find(true)} aria-label="Anterior" title="Anterior (Mayús+Enter)">
+        <IconChevronUp size={16} />
+      </button>
+      <button className="icon-btn" onClick={() => find(false)} aria-label="Siguiente" title="Siguiente (Enter)">
+        <IconChevronDown size={16} />
+      </button>
+      <button className="icon-btn ml-auto" onClick={close} aria-label="Cerrar búsqueda">
+        <IconX size={16} />
+      </button>
     </div>
   );
 }

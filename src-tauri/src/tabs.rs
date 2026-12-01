@@ -11,12 +11,64 @@ use tauri::{
 pub const UI_LABEL: &str = "ui";
 const TAB_PREFIX: &str = "tab-";
 
-pub fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+/// Esquema falso con el que las webs avisan al hub de un atajo de teclado: el script inyectado
+/// navega a `hubkey://<atajo>` y `on_navigation` cancela esa navegación. Así las webs no
+/// necesitan acceso al IPC de Tauri (que les daría poder sobre el servidor).
+const KEY_SCHEME: &str = "hubkey";
+const KEYS_JS: &str = r#"(() => {
+  if (window.top !== window || window.__hubKeys) return;
+  window.__hubKeys = true;
+  window.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = e.key.toLowerCase();
+    let cmd = null;
+    if (k === 'k' || k === 't') cmd = 'palette';
+    else if (k === 'w') cmd = 'close';
+    else if (k === 'tab') cmd = e.shiftKey ? 'prev' : 'next';
+    else if (k === 'f' && !e.shiftKey) cmd = 'find';
+    else if (k === 'l') cmd = 'address';
+    if (!cmd) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try { location.href = 'hubkey://' + cmd; } catch (_) {}
+  }, true);
+})();"#;
+
+/// Lleva el foco del teclado a la interfaz del hub (fuera del hilo del webview que lo pide).
+fn focus_ui(app: &AppHandle) {
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(ui) = h.get_webview(UI_LABEL) {
+            let _ = ui.set_focus();
+        }
+    });
+}
+
+#[tauri::command]
+pub fn ui_focus(app: AppHandle) {
+    focus_ui(&app);
+}
+
+/// Busca texto en la página (`window.find`); `back` busca hacia atrás. Texto vacío = quitar selección.
+#[tauri::command]
+pub async fn tab_find(app: AppHandle, label: String, text: String, back: bool) -> Result<(), String> {
+    let js = if text.is_empty() {
+        "window.getSelection && window.getSelection().removeAllRanges()".to_string()
+    } else {
+        let q = serde_json::to_string(&text).map_err(|e| e.to_string())?;
+        format!("window.find({q}, false, {back}, true, false, false, false)")
+    };
+    tab(&app, &label)?.eval(&js).map_err(|e| e.to_string())
+}
+
+/// `visible = false` al arrancar con Windows: el hub empieza escondido en la bandeja.
+pub fn create_main_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     let window = WindowBuilder::new(app, "main")
         .title("Homelab Hub")
         .inner_size(1280.0, 820.0)
         .min_inner_size(900.0, 600.0)
         .center()
+        .visible(visible)
         .build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     window.add_child(
@@ -81,7 +133,17 @@ pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds
     let new_app = app.clone();
 
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+        .initialization_script(KEYS_JS)
         .on_navigation(move |u| {
+            if u.scheme() == KEY_SCHEME {
+                // Atajo pulsado dentro de la web: lo ejecuta la interfaz del hub.
+                let key = u.host_str().unwrap_or_default().to_string();
+                if matches!(key.as_str(), "palette" | "find" | "address") {
+                    focus_ui(&nav_app);
+                }
+                let _ = nav_app.emit_to(UI_LABEL, "hub-key", json!({ "label": nav_label, "key": key }));
+                return false;
+            }
             let _ = nav_app.emit("tab-navigated", json!({ "label": nav_label, "url": u.as_str() }));
             true
         })

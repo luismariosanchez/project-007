@@ -16,6 +16,17 @@
   "bundle": {
     "active": true,
     "targets": ["msi", "nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"]
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["homelab"] }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyRkI3NEI0QjE5RkQ1MzcKUldRMzFaK3h0SFQ3Z3RRb2k1K1RLSk1mZzZZMXZVNHFXSUo0cEQxYnZQSFBqRm9FeHNZWmx0TXAK",
+      "endpoints": ["https://github.com/luismariosanchez/project-007/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

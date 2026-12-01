@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AppStatus, type Report } from "./lib/api";
-import { useHub } from "./lib/store";
+import { api, type AppStatus, type HubCmd, type Report } from "./lib/api";
+import { useHub, type Shortcut } from "./lib/store";
+import { TerminalLayer } from "./components/TerminalView";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { WebArea } from "./components/WebArea";
@@ -58,20 +59,35 @@ export default function App() {
       }),
     ];
 
+    // Atajos que llegan desde dentro de una web (script inyectado) o desde la bandeja / notificaciones / buscador global.
+    subs.push(
+      listen<{ key: Shortcut }>("hub-key", (e) => useHub.getState().runShortcut(e.payload.key)),
+      listen<HubCmd>("hub-cmd", (e) => {
+        useHub.getState().runCmd(e.payload);
+      }),
+    );
+
+    // Con todo escuchando, recoger lo que llegó durante el arranque.
+    Promise.all(subs)
+      .then(() => api.uiReady())
+      .then((cmds) => cmds.forEach((c) => useHub.getState().runCmd(c)))
+      .catch(() => {});
+
     const onKey = (e: KeyboardEvent) => {
-      const st = useHub.getState();
-      if (e.ctrlKey && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        st.setPaletteOpen(!st.paletteOpen);
-      } else if (e.ctrlKey && e.key.toLowerCase() === "w" && st.active !== "home") {
-        e.preventDefault();
-        st.closeTab(st.active);
-      } else if (e.ctrlKey && e.key === "Tab") {
-        e.preventDefault();
-        const ids = ["home", ...st.tabs.map((t) => t.id)];
-        const i = ids.indexOf(st.active);
-        st.activate(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
-      }
+      if (!e.ctrlKey || e.altKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      // En una terminal, Ctrl W/K/L/F son de la shell: ahí los del hub van con Mayús.
+      const inTerm = (e.target as HTMLElement | null)?.closest?.(".xterm");
+      if (inTerm && !e.shiftKey && k !== "tab") return;
+      let cmd: Shortcut | null = null;
+      if (k === "k" || k === "t") cmd = "palette";
+      else if (k === "w") cmd = "close";
+      else if (k === "tab") cmd = e.shiftKey ? "prev" : "next";
+      else if (k === "f") cmd = "find";
+      else if (k === "l") cmd = "address";
+      if (!cmd) return;
+      e.preventDefault();
+      useHub.getState().runShortcut(cmd);
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -81,11 +97,11 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
-      <TabBar />
-      <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <main className="relative min-w-0 flex-1">
+    <div className="flex h-full">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TabBar />
+        <main className="relative min-h-0 flex-1">
           {active === "home" ? (
             <div key={view} className="absolute inset-0 animate-fade-in overflow-auto">
               {view === "home" && <Home />}
@@ -96,6 +112,7 @@ export default function App() {
             </div>
           ) : null}
           <WebArea />
+          <TerminalLayer />
         </main>
       </div>
       {paletteOpen && <CommandPalette />}

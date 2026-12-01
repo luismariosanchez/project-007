@@ -1,19 +1,26 @@
 mod db;
+mod deeplink;
 mod discovery;
 mod health;
+mod launcher;
+mod monitor;
+mod notify;
 mod projects;
 mod tabs;
+mod terminal;
+mod tray;
+mod updater;
 mod util;
+mod winshell;
 
 use std::{
     collections::HashMap,
-    sync::{atomic::AtomicBool, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
 };
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::{AppEntry, AppPatch, Ignored, NewApp, Settings};
 use discovery::{docker, enrich, tailscale, Report};
@@ -24,6 +31,9 @@ pub struct AppState {
     pub status: Mutex<HashMap<i64, AppStatus>>,
     pub last_report: Mutex<Option<Report>>,
     pub discovering: AtomicBool,
+    pub health_mem: Mutex<health::Memory>,
+    /// Última lista de contenedores leída (None = sin SSH o aún sin leer).
+    pub containers: Mutex<Option<Vec<docker::Container>>>,
 }
 
 type Res<T> = Result<T, String>;
@@ -138,9 +148,12 @@ fn get_settings(state: State<AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(state: State<AppState>, mut settings: Settings) -> Res<()> {
+/// Devuelve un aviso (no un error) si el atajo global no se pudo registrar: lo demás se guarda igual.
+fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> Res<Option<String>> {
     validate_settings(&mut settings)?;
-    db::save_settings(&state.db.lock().unwrap(), &settings)
+    db::save_settings(&state.db.lock().unwrap(), &settings)?;
+    tray::refresh(&app);
+    Ok(launcher::apply_hotkey(&app, &settings.global_hotkey).err())
 }
 
 fn validate_settings(s: &mut Settings) -> Res<()> {
@@ -211,15 +224,29 @@ async fn tailscale_devices() -> Res<Vec<tailscale::Device>> {
 // ---------- Docker ----------
 
 #[tauri::command]
-async fn docker_list(state: State<'_, AppState>) -> Res<Vec<docker::Container>> {
-    let t = ssh_target(&state)?;
-    docker::list(&t).await
+async fn docker_list(app: AppHandle) -> Res<Vec<docker::Container>> {
+    monitor::refresh_now(&app).await
 }
 
+/// Última lista conocida sin conectar por SSH (para la paleta y el buscador).
 #[tauri::command]
-async fn docker_action(state: State<'_, AppState>, name: String, action: String) -> Res<String> {
+fn docker_cached(state: State<AppState>) -> Option<Vec<docker::Container>> {
+    state.containers.lock().unwrap().clone()
+}
+
+/// `notify`: contar el resultado con una notificación (cuando la ventana no está a la vista).
+#[tauri::command]
+async fn docker_action(app: AppHandle, state: State<'_, AppState>, name: String, action: String, notify: Option<bool>) -> Res<String> {
+    if notify == Some(true) {
+        return monitor::container_action(&app, &name, &action).await;
+    }
     let t = ssh_target(&state)?;
-    docker::action(&t, &name, &action).await
+    let r = docker::action(&t, &name, &action).await;
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = monitor::refresh_now(&h).await;
+    });
+    r
 }
 
 #[tauri::command]
@@ -325,48 +352,119 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Solo se explica una vez por sesión que cerrar la ventana no cierra la app.
+static HIDE_TIP_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Argumento con el que Windows arranca el hub al iniciar sesión.
+const AUTOSTART_ARG: &str = "--minimized";
+
+/// ¿Arranca el hub con Windows?
+#[tauri::command]
+fn autostart_get(app: AppHandle) -> Res<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autostart_set(app: AppHandle, enabled: bool) -> Res<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    if enabled { al.enable() } else { al.disable() }.map_err(|e| format!("No se pudo cambiar el inicio con Windows: {e}"))
+}
+
 pub fn run() {
+    use tauri_plugin_deep_link::DeepLinkExt;
+    use tauri_plugin_window_state::StateFlags;
+
     tauri::Builder::default()
+        // Tiene que ir el primero: si el hub ya está abierto, la segunda copia le pasa sus
+        // argumentos (p. ej. un enlace homelab:// de la Jump List) y se cierra.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if !deeplink::has_link(&argv) {
+                show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // Visibilidad no: si se cerró escondido en la bandeja, que no vuelva a abrir oculto.
+                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+                .with_denylist(&[launcher::LABEL])
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(launcher::plugin())
+        .manage(terminal::Terms::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("hub.db"))?;
+            let settings = db::load_settings(&conn);
             app.manage(AppState {
                 db: Mutex::new(conn),
                 status: Mutex::new(HashMap::new()),
                 last_report: Mutex::new(None),
                 discovering: AtomicBool::new(false),
+                health_mem: Mutex::new(health::Memory::default()),
+                containers: Mutex::new(None),
             });
 
-            tabs::create_main_window(app.handle())?;
-
-            let show = MenuItem::with_id(app, "show", "Mostrar Homelab Hub", true, None::<&str>)?;
-            let scan = MenuItem::with_id(app, "scan", "Buscar servicios ahora", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &scan, &quit])?;
-            let mut tray = TrayIconBuilder::with_id("tray")
-                .tooltip("Homelab Hub")
-                .menu(&menu)
-                .on_menu_event(|app, e| match e.id.as_ref() {
-                    "show" => show_main(app),
-                    "scan" => {
-                        let h = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let _ = discovery::run(&h).await;
-                        });
+            let args: Vec<String> = std::env::args().collect();
+            let start_hidden = args.iter().any(|a| a == AUTOSTART_ARG) || deeplink::has_link(&args);
+            tabs::create_main_window(app.handle(), !start_hidden)?;
+            // Cerrar la ventana la esconde en la bandeja: el hub sigue vigilando y el atajo global sigue vivo.
+            if let Some(w) = app.get_window("main") {
+                let (win, h) = (w.clone(), app.handle().clone());
+                w.on_window_event(move |e| {
+                    if let WindowEvent::CloseRequested { api, .. } = e {
+                        api.prevent_close();
+                        let _ = win.hide();
+                        if !HIDE_TIP_SHOWN.swap(true, Ordering::SeqCst) {
+                            let hk = db::load_settings(&h.state::<AppState>().db.lock().unwrap()).global_hotkey;
+                            let body = if hk.trim().is_empty() {
+                                "Sigue vigilando tus servicios. Para salir, usa «Salir» en el icono de la bandeja.".to_string()
+                            } else {
+                                format!("Sigue vigilando tus servicios. Pulsa {} para buscar, o «Salir» en la bandeja para cerrarlo.", hk.trim())
+                            };
+                            notify::send(&h, "Homelab Hub sigue en la bandeja", body, None);
+                        }
                     }
-                    "quit" => app.exit(0),
-                    _ => {}
                 });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
             }
-            tray.build(app)?;
+            launcher::create(app.handle())?;
+            if let Err(e) = launcher::apply_hotkey(app.handle(), &settings.global_hotkey) {
+                eprintln!("{e}");
+            }
+            tray::init(app.handle())?;
+
+            // Enlaces homelab://. En el instalador se registra el esquema; en desarrollo, aquí.
+            let dl = app.deep_link();
+            #[cfg(windows)]
+            if let Err(e) = dl.register_all() {
+                eprintln!("No se pudo registrar homelab://: {e}");
+            }
+            let h = app.handle().clone();
+            dl.on_open_url(move |ev| {
+                for u in ev.urls() {
+                    deeplink::handle(&h, &u);
+                }
+            });
+            if let Ok(Some(urls)) = dl.get_current() {
+                for u in urls {
+                    deeplink::handle(app.handle(), &u);
+                }
+            }
 
             tauri::async_runtime::spawn(health::health_loop(app.handle().clone()));
             tauri::async_runtime::spawn(discovery::discovery_loop(app.handle().clone()));
+            tauri::async_runtime::spawn(monitor::docker_loop(app.handle().clone()));
+            tauri::async_runtime::spawn(updater::update_loop(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -410,6 +508,21 @@ pub fn run() {
             tabs::tab_close,
             tabs::tab_navigate,
             tabs::tab_nav,
+            tabs::tab_find,
+            tabs::ui_focus,
+            docker_cached,
+            terminal::term_open,
+            terminal::term_write,
+            terminal::term_resize,
+            terminal::term_close,
+            launcher::launcher_hide,
+            launcher::launcher_resize,
+            launcher::show_main_window,
+            deeplink::ui_ready,
+            autostart_get,
+            autostart_set,
+            updater::update_check,
+            updater::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Homelab Hub");
