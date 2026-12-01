@@ -10,6 +10,13 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ### Añadido
 
+- **Cada app se abre en su propia ventana**, con una barra fina (atrás, adelante, recargar, volver al hub,
+  menú con búsqueda, copiar enlace, abrir en el navegador, zoom y favoritas). En Ajustes se puede volver a
+  las pestañas dentro del hub.
+- **Lanzador con iconos** (Alt+Espacio y Ctrl K): favoritas y apps usadas hace poco en cuadrícula, con
+  Ctrl+Enter para abrir en el navegador.
+- **Modo avanzado**: Proyectos y Contenedores quedan ocultos hasta activar *Mostrar Proyectos y
+  Contenedores* en Ajustes.
 - Ajuste propio *Avisar cuando termina un despliegue* (antes dependía del aviso de caídas).
 - Ajuste del intervalo de consulta de Docker (por defecto 60 s, mínimo 15 s).
 - Migraciones de la base de datos (`PRAGMA user_version`): las bases existentes se actualizan solas.
@@ -19,6 +26,11 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ### Cambiado
 
+- **Rediseño de la interfaz**, más sencilla y compacta: una sola barra superior (sin barra lateral), letra
+  Inter, paleta neutra con un acento azul y lenguaje sin tecnicismos. Inicio pasa a ser una cuadrícula de
+  iconos sin categorías ni puertos; Ajustes, listas agrupadas que se guardan solas (lo técnico en
+  *Avanzado*); Proyectos, tarjetas con vista de detalle; Contenedores, filas desplegables con estados en
+  español.
 - Un despliegue se marca como fallido por el código de salida de `deploy.sh`, no buscando textos en su
   salida (ahora también detecta cuando el contenedor no arranca).
 - `hubctl` se resube al servidor cuando cambia su contenido (hash SHA-256), sin tener que subir un número.
