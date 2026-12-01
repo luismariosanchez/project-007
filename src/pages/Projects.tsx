@@ -250,7 +250,7 @@ export function Projects() {
       </div>
 
       {dialog?.kind === "new" && status && <NewProjectDialog status={status} onClose={() => setDialog(null)} onChanged={load} />}
-      {dialog?.kind === "env" && <EnvDialog name={dialog.name} onClose={() => setDialog(null)} onSaved={load} />}
+      {dialog?.kind === "env" && status && <EnvDialog name={dialog.name} dir={status.dir} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog?.kind === "deploy" && <DeployLogDialog name={dialog.name} onClose={() => setDialog(null)} />}
       {dialog?.kind === "logs" && <LogsDialog name={`site-${dialog.name}`} onClose={() => setDialog(null)} />}
       {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? "web-deploy"} onClose={() => setDialog(null)} />}

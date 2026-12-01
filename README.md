@@ -143,7 +143,7 @@ El hub busca versiones nuevas en GitHub Releases al arrancar y cada 6 horas, te 
 
 Una vez:
 
-1. La clave privada está en `C:Users<tú>.taurihomelab-hub.key` (fuera del repo; **no la subas nunca**). Guarda también su contraseña: sin ellas no podrás publicar versiones que los hubs instalados acepten.
+1. La clave privada está en `C:\Users\<tú>\.tauri\homelab-hub.key` (fuera del repo; **no la subas nunca**). Guarda también su contraseña: sin ellas no podrás publicar versiones que los hubs instalados acepten.
 2. En GitHub → *Settings → Secrets and variables → Actions*, crea:
    - `TAURI_SIGNING_PRIVATE_KEY`: el contenido del archivo `.key`
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: su contraseña
