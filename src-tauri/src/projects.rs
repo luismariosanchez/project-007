@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{
     defaults,
-    discovery::docker,
+    ssh,
     util::{find_exe, hidden_cmd},
 };
 
@@ -103,7 +103,7 @@ fn clean_err(e: String) -> String {
 /// Sube hubctl a la carpeta (creándola si hace falta).
 async fn upload(srv: &Srv) -> Res<()> {
     let r = srv.hubctl();
-    docker::ssh_input(
+    ssh::ssh_input(
         &srv.target,
         // Temporal único por proceso: dos subidas a la vez no se pisan.
         &format!("mkdir -p {d} && t={r}.tmp.$$ && cat > \"$t\" && chmod 755 \"$t\" && mv -f \"$t\" {r}", d = srv.dir),
@@ -125,7 +125,7 @@ async fn ensure(srv: &Srv) -> Res<()> {
     }
     let d = &srv.dir;
     let r = srv.hubctl();
-    let remote = docker::ssh(
+    let remote = ssh::ssh(
         &srv.target,
         &format!(
             "test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; sha256sum {r} 2>/dev/null | cut -c1-{HASH_LEN}; true"
@@ -148,7 +148,7 @@ async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Res<String> {
         .chain(args.iter().map(|a| quote(a)))
         .collect::<Vec<_>>()
         .join(" ");
-    docker::ssh_input(&srv.target, &cmd, input).await.map_err(clean_err)
+    ssh::ssh_input(&srv.target, &cmd, input).await.map_err(clean_err)
 }
 
 /// Comprueba los requisitos del servidor (docker, git, systemd, Tailscale…) sin cambiar nada más
@@ -156,7 +156,7 @@ async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Res<String> {
 pub async fn doctor(srv: &Srv) -> Res<String> {
     upload(srv).await?;
     // doctor sale con 1 si falta algo: queremos el informe igualmente.
-    docker::ssh(&srv.target, &format!("{} doctor 2>&1; true", srv.hubctl())).await
+    ssh::ssh(&srv.target, &format!("{} doctor 2>&1; true", srv.hubctl())).await
 }
 
 /// Prepara la carpeta de despliegue en un servidor nuevo (idempotente: no pisa lo que ya existe).
@@ -169,7 +169,7 @@ pub async fn init(srv: &Srv, ts: &str, ip: &str) -> Res<String> {
     upload(srv).await?;
     INSTALLED.lock().unwrap().remove(&srv.key());
     let cmd = format!("{} init {} {} 2>&1", srv.hubctl(), quote(ts), quote(ip));
-    docker::ssh_input(&srv.target, &cmd, Some(deploy_script().as_bytes()))
+    ssh::ssh_input(&srv.target, &cmd, Some(deploy_script().as_bytes()))
         .await
         .map_err(clean_err)
 }
@@ -557,7 +557,7 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
 async fn deploy_inner(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
     ensure(srv).await?;
     log(app, name, "▸ Pausando el timer y ejecutando deploy.sh…");
-    let mut cmd = docker::ssh_command(&srv.target, &format!("{} deploy {} 2>&1", srv.hubctl(), quote(name)))?;
+    let mut cmd = ssh::ssh_command(&srv.target, &format!("{} deploy {} 2>&1", srv.hubctl(), quote(name)))?;
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("sin salida")?;

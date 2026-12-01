@@ -7,6 +7,7 @@ mod launcher;
 mod monitor;
 mod notify;
 mod projects;
+mod ssh;
 mod tabs;
 mod terminal;
 mod tray;
@@ -159,8 +160,8 @@ fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings)
 
 fn validate_settings(s: &mut Settings) -> Res<()> {
     s.ssh_target = s.ssh_target.trim().to_string();
-    if !s.ssh_target.is_empty() && !docker::valid_target(&s.ssh_target) {
-        return Err("Destino SSH no válido (usa usuario@host)".into());
+    if !s.ssh_target.is_empty() && !ssh::valid_target(&s.ssh_target) {
+        return Err(ssh::INVALID_TARGET.into());
     }
     s.projects_dir = s.projects_dir.trim().trim_end_matches('/').to_string();
     if s.projects_dir.is_empty() {
