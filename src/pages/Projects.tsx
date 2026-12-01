@@ -14,6 +14,7 @@ import { ago } from "../lib/format";
 import { AppIcon } from "../lib/icons";
 import { ServerSetup } from "../components/ServerSetup";
 import { useHub } from "../lib/store";
+import { askConfirm } from "../components/Confirm";
 import { Modal } from "../components/Modal";
 import { LogsDialog } from "../components/LogsDialog";
 import { EmptyState } from "../components/PageHeader";
@@ -98,8 +99,13 @@ export function Projects() {
   const isDeploying = (p: Project) =>
     p.deploying || (projectLogs[p.name] !== undefined && projectLogs[p.name].length > 0 && projectDone[p.name] === undefined);
 
-  const redeploy = (p: Project) => {
-    if (!confirm(`¿Volver a publicar ${p.name} con lo último de ${p.branch}?`)) return;
+  const redeploy = async (p: Project) => {
+    const ok = await askConfirm({
+      title: `¿Volver a publicar ${p.name}?`,
+      message: `Se publicará con lo último de la rama ${p.branch}.`,
+      confirmLabel: "Publicar",
+    });
+    if (!ok) return;
     resetLog(p.name);
     api.projectDeploy(p.name).catch((e) => {
       useHub.getState().appendProjectLog(p.name, `✗ ${errorText(e)}`);
@@ -108,7 +114,16 @@ export function Projects() {
   };
 
   const togglePause = async (p: Project) => {
-    if (!p.paused && !confirm(`¿Pausar ${p.name}? Se apaga y no se publicarán cambios nuevos hasta que lo reanudes.`)) return;
+    if (
+      !p.paused &&
+      !(await askConfirm({
+        title: `¿Pausar ${p.name}?`,
+        message: "Se apaga y no se publicarán cambios nuevos hasta que lo reanudes.",
+        confirmLabel: "Pausar",
+        danger: true,
+      }))
+    )
+      return;
     setBusy(p.name);
     try {
       if (p.paused) {

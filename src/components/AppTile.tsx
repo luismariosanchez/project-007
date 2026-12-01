@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorText, type AppEntry } from "../lib/api";
 import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
+import { askConfirm } from "./Confirm";
 
 const MENU_W = 224;
 
@@ -50,13 +51,18 @@ export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) 
     }
   };
 
-  const hide = () => {
-    const msg =
-      app.source === "manual"
-        ? `¿Ocultar ${app.name} del inicio?`
-        : `¿Ocultar ${app.name}? No se volverá a añadir sola (puedes recuperarla en Descubrimiento).`;
-    if (confirm(msg)) act(() => api.deleteApp(app.id), `${app.name} oculta`);
-    else setMenu(null);
+  const hide = async () => {
+    setMenu(null);
+    const ok = await askConfirm({
+      title: `¿Ocultar ${app.name} del inicio?`,
+      message:
+        app.source === "manual"
+          ? undefined
+          : "No se volverá a añadir sola. Si cambias de idea, puedes recuperarla en Descubrimiento.",
+      confirmLabel: "Ocultar",
+      danger: true,
+    });
+    if (ok) act(() => api.deleteApp(app.id), `${app.name} oculta`);
   };
 
   return (
