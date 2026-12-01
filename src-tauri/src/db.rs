@@ -8,8 +8,9 @@ use crate::{
 };
 use crate::error::{Error, Result};
 
+/// Esquema inicial (migración 1). Usa `IF NOT EXISTS` para que las bases creadas antes de
+/// que existieran las migraciones (`user_version = 0`) la den por aplicada sin perder nada.
 pub(crate) const SCHEMA: &str = "
-PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS apps(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -32,6 +33,11 @@ CREATE INDEX IF NOT EXISTS apps_origin ON apps(origin);
 CREATE TABLE IF NOT EXISTS ignored(origin TEXT PRIMARY KEY, name TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
+
+/// Migraciones en orden: la posición + 1 es el `user_version` que deja cada una.
+/// Para cambiar el esquema se añade una al final (p. ej. `"ALTER TABLE apps ADD COLUMN x TEXT;"`);
+/// nunca se edita una que ya se haya publicado.
+const MIGRATIONS: &[&str] = &[SCHEMA];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -140,9 +146,22 @@ pub struct Ignored {
 }
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let c = Connection::open(path)?;
-    c.execute_batch(SCHEMA)?;
+    let mut c = Connection::open(path)?;
+    c.execute_batch("PRAGMA journal_mode=WAL;")?;
+    migrate(&mut c)?;
     Ok(c)
+}
+
+/// Aplica las migraciones que falten, cada una en su transacción junto con su `user_version`.
+fn migrate(c: &mut Connection) -> rusqlite::Result<()> {
+    let current: usize = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        let tx = c.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 fn row_to_app(r: &Row) -> rusqlite::Result<AppEntry> {
@@ -383,4 +402,41 @@ pub fn save_settings(c: &Connection, s: &Settings) -> Result<()> {
     )
     .map(|_| ())
     .map_err(Error::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user_version(c: &Connection) -> usize {
+        c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    fn tables(c: &Connection) -> Vec<String> {
+        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).filter(|t: &String| !t.starts_with("sqlite_")).collect()
+    }
+
+    #[test]
+    fn new_database_gets_every_migration() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+        assert_eq!(tables(&c), ["apps", "ignored", "settings"]);
+        // Volver a abrir no repite nada.
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn existing_database_keeps_its_data() {
+        // Base creada por una versión sin migraciones: tablas hechas y user_version = 0.
+        let mut c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute("INSERT INTO ignored(origin,name,created_at) VALUES('http://a:1','A',1)", []).unwrap();
+        assert_eq!(user_version(&c), 0);
+        migrate(&mut c).unwrap();
+        assert_eq!(user_version(&c), MIGRATIONS.len());
+        assert_eq!(ignored_list(&c).unwrap().len(), 1);
+    }
 }
