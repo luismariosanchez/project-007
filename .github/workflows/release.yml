@@ -8,8 +8,9 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
-  workflow_dispatch:
+    # Solo etiquetas vX.Y.Z. Sin workflow_dispatch: lanzado a mano desde una rama publicaría
+    # un Release con esa rama como etiqueta y los hubs instalados intentarían actualizarse a él.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: write
