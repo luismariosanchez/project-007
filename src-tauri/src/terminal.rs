@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
-use crate::{discovery::docker, AppState};
+use crate::{discovery::docker, ssh, AppState};
 
 #[derive(Serialize, Clone)]
 #[serde(tag = "t", rename_all = "camelCase")]
@@ -57,12 +57,13 @@ pub fn term_open(
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
     let target = crate::ssh_target(&state)?;
-    if !docker::valid_target(&target) {
-        return Err("Destino SSH no válido (usa usuario@host)".into());
+    if !ssh::valid_target(&target) {
+        return Err(ssh::INVALID_TARGET.into());
     }
     let mut cmd = CommandBuilder::new("ssh");
-    let connect_timeout = format!("ConnectTimeout={}", crate::defaults::SSH_CONNECT_TIMEOUT_SEC);
-    cmd.args(["-t", "-o", &connect_timeout, "-o", "StrictHostKeyChecking=accept-new", &target]);
+    cmd.arg("-t");
+    cmd.args(ssh::base_args());
+    cmd.arg(&target);
     if let Some(c) = container.as_deref().filter(|c| !c.is_empty()) {
         if !docker::valid_name(c) {
             return Err("Nombre de contenedor no válido".into());

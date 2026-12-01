@@ -1,11 +1,12 @@
 //! Docker en el servidor remoto vía SSH (sin exponer el socket de Docker en la red).
+//! La conexión en sí está en `crate::ssh`.
 
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::HashMap, sync::LazyLock};
 
-use crate::util::hidden_cmd;
+use crate::ssh::ssh;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -19,8 +20,6 @@ pub struct Container {
     pub labels: HashMap<String, String>,
 }
 
-static TARGET_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9._@-]*$").unwrap());
 static NAME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$").unwrap());
 /// `0.0.0.0:8080->80/tcp`, `192.168.1.10:8443-8446->8443-8446/tcp`, `[::]:9000->9000/tcp`
@@ -58,58 +57,8 @@ pub fn parse_listening(ss: &str) -> Vec<u16> {
     ports
 }
 
-pub fn valid_target(t: &str) -> bool {
-    TARGET_RE.is_match(t)
-}
-
 pub fn valid_name(n: &str) -> bool {
     NAME_RE.is_match(n)
-}
-
-/// Comando `ssh` listo para lanzar `remote_cmd` en `target`.
-pub fn ssh_command(target: &str, remote_cmd: &str) -> Result<tokio::process::Command, String> {
-    if !valid_target(target) {
-        return Err("Destino SSH no válido (usa usuario@host)".into());
-    }
-    let connect_timeout = format!("ConnectTimeout={}", crate::defaults::SSH_CONNECT_TIMEOUT_SEC);
-    let mut c = hidden_cmd("ssh");
-    c.args([
-        "-o", "BatchMode=yes",
-        "-o", &connect_timeout,
-        "-o", "StrictHostKeyChecking=accept-new",
-        target,
-        remote_cmd,
-    ]);
-    Ok(c)
-}
-
-pub async fn ssh(target: &str, remote_cmd: &str) -> Result<String, String> {
-    ssh_input(target, remote_cmd, None).await
-}
-
-/// Ejecuta por SSH enviando `input` por la entrada estándar.
-pub async fn ssh_input(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> Result<String, String> {
-    use tokio::io::AsyncWriteExt;
-    let mut cmd = ssh_command(target, remote_cmd)?;
-    cmd.stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Some(data) = input {
-            stdin.write_all(data).await.map_err(|e| e.to_string())?;
-        }
-        drop(stdin);
-    }
-    let out = child
-        .wait_with_output()
-        .await
-        .map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { "SSH falló".into() } else { err });
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
 fn parse_labels(s: &str) -> HashMap<String, String> {
