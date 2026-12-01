@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { IconCheck, IconLoader2, IconX } from "@tabler/icons-react";
 import { useHub } from "../lib/store";
-import { Modal } from "./Modal";
 
 /** Log en directo de un despliegue (eventos `project-log`). */
 export function DeployLog({ name, height = "50vh" }: { name: string; height?: string }) {
@@ -26,12 +25,12 @@ export function DeployStatus({ name }: { name: string }) {
   if (done === undefined)
     return (
       <span className="flex items-center gap-1.5 text-[13px] text-muted">
-        <IconLoader2 size={15} className="animate-spin" /> Desplegando…
+        <IconLoader2 size={15} className="animate-spin" /> Publicando…
       </span>
     );
   return done ? (
     <span className="flex items-center gap-1.5 text-[13px] text-ok">
-      <IconCheck size={15} /> Desplegado
+      <IconCheck size={15} /> Publicado
     </span>
   ) : (
     <span className="flex items-center gap-1.5 text-[13px] text-bad">
@@ -40,13 +39,3 @@ export function DeployStatus({ name }: { name: string }) {
   );
 }
 
-export function DeployLogDialog({ name, onClose }: { name: string; onClose: () => void }) {
-  return (
-    <Modal title={`Despliegue · ${name}`} onClose={onClose} width={900}>
-      <div className="mb-2 flex justify-end">
-        <DeployStatus name={name} />
-      </div>
-      <DeployLog name={name} height="60vh" />
-    </Modal>
-  );
-}

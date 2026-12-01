@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   IconBell,
   IconChevronDown,
-  IconChevronRight,
   IconDownload,
   IconEyeOff,
   IconMoon,
@@ -13,89 +12,19 @@ import {
   IconSparkles,
   IconTerminal2,
   IconRocket,
-  type Icon,
 } from "@tabler/icons-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type Settings, type UpdateInfo } from "../lib/api";
 import { defaults } from "../lib/defaults";
 import { useHub } from "../lib/store";
+import { Group, LinkRow, Row, RowIcon, Switch } from "../components/Grouped";
 
 const THEMES = [
   { value: "system", label: "Automático" },
   { value: "light", label: "Claro" },
   { value: "dark", label: "Oscuro" },
 ] as const;
-
-/* ---------- Piezas de lista agrupada (estilo iOS) ---------- */
-
-function Group({ title, footer, children }: { title: string; footer?: ReactNode; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="section-title mb-1.5 ml-3.5">{title}</h2>
-      <div className="divide-y divide-line overflow-hidden rounded-[11px] border border-line bg-card">{children}</div>
-      {footer && <div className="mx-3.5 mt-1.5 text-[12px] leading-snug text-muted">{footer}</div>}
-    </section>
-  );
-}
-
-function RowIcon({ icon: I, color }: { icon: Icon; color: string }) {
-  return (
-    <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] text-white" style={{ background: color }} aria-hidden="true">
-      <I size={15} stroke={2} />
-    </span>
-  );
-}
-
-function Row({
-  icon,
-  label,
-  sub,
-  htmlFor,
-  children,
-}: {
-  icon?: ReactNode;
-  label: ReactNode;
-  sub?: ReactNode;
-  htmlFor?: string;
-  children?: ReactNode;
-}) {
-  const text = (
-    <>
-      <span className="block">{label}</span>
-      {sub && <span className="block text-[12px] text-muted">{sub}</span>}
-    </>
-  );
-  return (
-    <div className="flex min-h-11 w-full items-center gap-3 px-3.5 py-1.5">
-      {icon}
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className="min-w-0 flex-1 cursor-pointer">
-          {text}
-        </label>
-      ) : (
-        <div className="min-w-0 flex-1">{text}</div>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function Switch({ id, checked, onChange, disabled }: { id: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <input
-      id={id}
-      type="checkbox"
-      role="switch"
-      className="switch"
-      checked={checked}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-    />
-  );
-}
-
-/* ---------- Página ---------- */
 
 export function SettingsPage() {
   const toast = useHub((s) => s.toast);
@@ -296,12 +225,7 @@ export function SettingsPage() {
           <Row icon={<RowIcon icon={IconSparkles} color="#ff9500" />} label="Añadir solas las apps nuevas que encuentre" htmlFor="autoAdd">
             <Switch id="autoAdd" checked={s.autoAdd} onChange={toggle("autoAdd")} />
           </Row>
-          <button type="button" className="flex w-full text-left transition-colors hover:bg-hover/60" onClick={() => setView("discovery")}>
-            <Row icon={<RowIcon icon={IconEyeOff} color="#8e8e93" />} label="Apps ocultas">
-              <span className="text-muted">{hidden ?? ""}</span>
-              <IconChevronRight size={15} className="text-faint" aria-hidden="true" />
-            </Row>
-          </button>
+          <LinkRow icon={<RowIcon icon={IconEyeOff} color="#8e8e93" />} label="Apps ocultas" value={hidden ?? ""} onClick={() => setView("discovery")} />
         </Group>
 
         <Group title="Avisos">

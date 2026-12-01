@@ -1,37 +1,47 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  IconAlertTriangle,
+  IconChevronLeft,
   IconExternalLink,
-  IconFileText,
   IconHistory,
-  IconKey,
-  IconPlayerPause,
-  IconPlayerPlay,
   IconPlus,
   IconRefresh,
   IconRocket,
-  IconVariable,
 } from "@tabler/icons-react";
 import { api, errorText, isNotReady, type Project, type ProjectsStatus } from "../lib/api";
 import { defaults } from "../lib/defaults";
 import { ago } from "../lib/format";
+import { AppIcon } from "../lib/icons";
 import { ServerSetup } from "../components/ServerSetup";
 import { useHub } from "../lib/store";
 import { Modal } from "../components/Modal";
 import { LogsDialog } from "../components/LogsDialog";
-import { EmptyState, PageHeader } from "../components/PageHeader";
+import { EmptyState } from "../components/PageHeader";
+import { TopBarActions } from "../components/TopBar";
 import { EnvDialog } from "../components/EnvDialog";
-import { DeployLogDialog } from "../components/DeployLogDialog";
+import { DeployLog, DeployStatus } from "../components/DeployLogDialog";
 import { NewProjectDialog } from "../components/NewProjectDialog";
+import { Group, LinkRow, Row, StatusChip, type Tone } from "../components/Grouped";
 
-function badge(p: Project, deploying: boolean) {
-  if (deploying) return { text: "Desplegando", cls: "bg-accent-soft text-accent" };
-  if (p.paused) return { text: "Pausado", cls: "bg-hover text-muted" };
-  if (p.failed) return { text: "Falló el último build", cls: "bg-bad/15 text-bad" };
-  if (p.state === "running") return { text: "En marcha", cls: "bg-ok/15 text-ok" };
-  if (p.state === "static") return { text: "Estático", cls: "bg-ok/15 text-ok" };
-  if (p.state === "none") return { text: "Sin desplegar", cls: "bg-warn/15 text-warn" };
-  return { text: p.state === "exited" ? "Parado" : p.state, cls: "bg-hover text-muted" };
+/** Estado del proyecto contado en lenguaje normal. */
+function statusOf(p: Project, deploying: boolean): { text: string; tone: Tone } {
+  if (deploying) return { text: "Publicando", tone: "busy" };
+  if (p.paused) return { text: "En pausa", tone: "off" };
+  if (p.failed) return { text: "Error al publicar", tone: "bad" };
+  if (p.state === "running" || p.state === "static") return { text: "Funcionando", tone: "ok" };
+  if (p.state === "none") return { text: "Sin publicar", tone: "warn" };
+  if (p.state === "exited") return { text: "Apagado", tone: "off" };
+  return { text: p.state, tone: "off" };
 }
+
+function whenOf(p: Project, deploying: boolean): string {
+  if (deploying) return "Publicando la última versión…";
+  if (p.paused) return "No se publican cambios nuevos";
+  if (!p.commit) return "Todavía no se ha descargado de GitHub";
+  return `Último cambio ${ago(p.committedAt)}`;
+}
+
+const iconFor = (p: Project) => ({ name: p.name, iconData: null, iconKey: null, category: "" });
 
 export function Projects() {
   const setView = useHub((s) => s.setView);
@@ -49,10 +59,10 @@ export function Projects() {
   const [loading, setLoading] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
     | { kind: "new" }
     | { kind: "env"; name: string }
-    | { kind: "deploy"; name: string }
     | { kind: "logs"; name: string }
     | { kind: "timer" }
     | null
@@ -89,17 +99,16 @@ export function Projects() {
     p.deploying || (projectLogs[p.name] !== undefined && projectLogs[p.name].length > 0 && projectDone[p.name] === undefined);
 
   const redeploy = (p: Project) => {
-    if (!confirm(`¿Volver a construir y desplegar ${p.name} desde ${p.branch}?`)) return;
+    if (!confirm(`¿Volver a publicar ${p.name} con lo último de ${p.branch}?`)) return;
     resetLog(p.name);
-    setDialog({ kind: "deploy", name: p.name });
     api.projectDeploy(p.name).catch((e) => {
       useHub.getState().appendProjectLog(p.name, `✗ ${errorText(e)}`);
       useHub.getState().setProjectDone(p.name, false);
     });
   };
 
-  const toggle = async (p: Project) => {
-    if (!p.paused && !confirm(`¿Pausar ${p.name}? Se para el contenedor y no se redesplegará con nuevos commits hasta reanudarlo.`)) return;
+  const togglePause = async (p: Project) => {
+    if (!p.paused && !confirm(`¿Pausar ${p.name}? Se apaga y no se publicarán cambios nuevos hasta que lo reanudes.`)) return;
     setBusy(p.name);
     try {
       if (p.paused) {
@@ -108,7 +117,7 @@ export function Projects() {
         toast(`${p.name} reanudado`);
       } else {
         await api.projectPause(p.name);
-        toast(`${p.name} pausado`);
+        toast(`${p.name} en pausa`);
       }
       await load();
     } catch (e) {
@@ -136,118 +145,236 @@ export function Projects() {
           </button>
         }
       >
-        Configura el acceso SSH en Ajustes para gestionar tus proyectos.
+        Indica en Ajustes a qué servidor conectarte para publicar tus webs desde GitHub.
       </EmptyState>
     );
   }
 
   if (notReady) return <ServerSetup onReady={load} />;
 
+  const projects = status?.projects ?? [];
+  const current = selected ? projects.find((p) => p.name === selected) : undefined;
+  const failed = projects.filter((p) => p.failed && !isDeploying(p));
+
+  const actions = (
+    <TopBarActions>
+      <button className="icon-btn" onClick={load} disabled={loading} aria-label="Actualizar" title="Actualizar">
+        <IconRefresh size={16} className={loading ? "animate-spin" : ""} />
+      </button>
+      <button className="btn" onClick={() => setDialog({ kind: "timer" })} disabled={!status}>
+        <IconHistory size={14} />
+        Historial
+      </button>
+      <button className="btn-primary" onClick={() => setDialog({ kind: "new" })} disabled={!status}>
+        <IconPlus size={14} stroke={2.25} />
+        Nuevo proyecto
+      </button>
+    </TopBarActions>
+  );
+
+  const dialogs = (
+    <>
+      {dialog?.kind === "new" && status && <NewProjectDialog status={status} onClose={() => setDialog(null)} onChanged={load} />}
+      {dialog?.kind === "env" && status && <EnvDialog name={dialog.name} dir={status.dir} onClose={() => setDialog(null)} onSaved={load} />}
+      {dialog?.kind === "logs" && <LogsDialog name={`site-${dialog.name}`} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? defaults().timerUnit} onClose={() => setDialog(null)} />}
+    </>
+  );
+
+  /* ---------- Detalle de un proyecto ---------- */
+  if (current) {
+    const p = current;
+    const deploying = isDeploying(p);
+    const st = statusOf(p, deploying);
+    const isStatic = p.mode === "static";
+    const hasLog = (projectLogs[p.name]?.length ?? 0) > 0;
+    return (
+      <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-8 pb-10 pt-4">
+        {actions}
+        <button className="-ml-1 flex items-center gap-0.5 self-start rounded-lg py-1 pr-2 font-medium text-accent hover:bg-hover" onClick={() => setSelected(null)}>
+          <IconChevronLeft size={17} stroke={2.2} />
+          Proyectos
+        </button>
+
+        <header className="flex flex-wrap items-center gap-4">
+          <AppIcon app={iconFor(p)} size={64} solid />
+          <div className="min-w-[200px] flex-1">
+            <h1 className="font-display text-[24px] font-semibold tracking-[-0.026em]">{p.name}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <StatusChip tone={st.tone}>{st.text}</StatusChip>
+              <span className="text-muted">{whenOf(p, deploying)}</span>
+            </div>
+          </div>
+          <button className="btn" onClick={() => redeploy(p)} disabled={deploying || p.paused}>
+            <IconRefresh size={14} />
+            Publicar de nuevo
+          </button>
+          <button className="btn-primary" onClick={() => open(p)} disabled={!p.url || p.paused}>
+            <IconExternalLink size={14} />
+            Abrir web
+          </button>
+        </header>
+
+        {error && <p className="alert-bad">{error}</p>}
+
+        <div className="grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
+          <div className="flex flex-col gap-6">
+            <Group title="Información">
+              <Row label="Dirección">
+                {p.url ? (
+                  <button className="truncate text-accent hover:underline" onClick={() => open(p)}>
+                    {p.url.replace(/^https?:\/\//, "")}
+                  </button>
+                ) : (
+                  <span className="text-muted">Todavía no tiene</span>
+                )}
+              </Row>
+              <Row label="Repositorio">
+                <span className="truncate text-muted">
+                  {p.repo} · {p.branch}
+                </span>
+              </Row>
+              <Row label="Último cambio">
+                <span className="truncate text-muted">{p.commit ? `«${p.subject}»` : "—"}</span>
+              </Row>
+              <Row label="Tipo">
+                <span className="text-muted">{isStatic ? "Web estática" : `App con Docker${p.tsPort ? ` · puerto ${p.tsPort}` : ""}`}</span>
+              </Row>
+            </Group>
+
+            {!isStatic && (
+              <Group title="Configuración">
+                <LinkRow label="Variables de entorno" value={p.hasEnv ? "Definidas" : "Ninguna"} onClick={() => setDialog({ kind: "env", name: p.name })} />
+                <LinkRow label="Registros de la app" onClick={() => setDialog({ kind: "logs", name: p.name })} disabled={p.state === "none"} />
+                <LinkRow label="Ver su contenedor" value={`site-${p.name}`} onClick={() => setView("docker")} />
+              </Group>
+            )}
+
+            <Group>
+              <button
+                className="flex min-h-11 w-full items-center px-3.5 text-left transition-colors enabled:hover:bg-hover/60 disabled:opacity-45"
+                onClick={() => togglePause(p)}
+                disabled={busy === p.name || deploying}
+              >
+                {p.paused ? "Reanudar proyecto" : "Pausar proyecto"}
+              </button>
+            </Group>
+          </div>
+
+          <section>
+            <div className="mb-1.5 ml-3.5 flex items-center gap-2">
+              <h2 className="section-title">Última publicación</h2>
+              <span className="ml-auto">{hasLog && <DeployStatus name={p.name} />}</span>
+            </div>
+            {hasLog ? (
+              <DeployLog name={p.name} height="360px" />
+            ) : (
+              <Group>
+                <div className="px-3.5 py-3 text-muted">
+                  {p.failed
+                    ? "La última publicación falló. Mira el historial para ver qué pasó."
+                    : "Aquí verás el progreso cuando publiques de nuevo desde el hub."}
+                </div>
+                <LinkRow label="Ver el historial de publicaciones" onClick={() => setDialog({ kind: "timer" })} />
+              </Group>
+            )}
+          </section>
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
+
+  /* ---------- Lista de proyectos ---------- */
   return (
     <div className="mx-auto flex max-w-[1040px] flex-col gap-5 px-8 py-6">
-      <PageHeader
-        title="Proyectos"
-        subtitle={
-          status
-            ? `${status.projects.length} en ${status.dir}/sites.conf · despliegue automático ${status.timer === "active" ? "activo (cada minuto)" : status.timer || "desconocido"}`
-            : "Cargando…"
-        }
-      >
-        <button className="btn" onClick={() => setDialog({ kind: "timer" })} disabled={!status}>
-          <IconHistory size={15} />
-          Log automático
-        </button>
-        <button className="btn" onClick={load} disabled={loading}>
-          <IconRefresh size={15} className={loading ? "animate-spin" : ""} />
-          Actualizar
-        </button>
-        <button className="btn-primary" onClick={() => setDialog({ kind: "new" })} disabled={!status}>
-          <IconPlus size={15} />
-          Nuevo proyecto
-        </button>
-      </PageHeader>
+      {actions}
+      <header>
+        <h1 className="page-title">Proyectos</h1>
+        <p className="mt-1 text-muted">
+          Webs que se publican solas cada vez que subes cambios a GitHub.
+          {status && status.timer !== "active" && <span className="text-warn"> La publicación automática está desactivada en el servidor.</span>}
+        </p>
+      </header>
 
       {error && <p className="alert-bad">{error}</p>}
 
-      {status && status.projects.length === 0 && (
-        <EmptyState icon={<IconRocket size={28} stroke={1.75} />} title="Sin proyectos">
-          Aún no hay proyectos en sites.conf.
+      {failed.map((p) => (
+        <div key={p.name} className="flex min-h-10 items-center gap-2.5 rounded-[11px] bg-bad/10 py-1 pl-3.5 pr-1.5">
+          <IconAlertTriangle size={16} className="shrink-0 text-bad" aria-hidden="true" />
+          <span className="flex-1">
+            No se pudo publicar <span className="font-semibold">{p.name}</span>.
+          </span>
+          <button className="btn border-transparent bg-transparent font-semibold text-bad hover:bg-card" onClick={() => setSelected(p.name)}>
+            Ver qué pasó
+          </button>
+        </div>
+      ))}
+
+      {status && projects.length === 0 && (
+        <EmptyState icon={<IconRocket size={28} stroke={1.75} />} title="Sin proyectos todavía">
+          Crea uno a partir de un repositorio de GitHub y se publicará solo con cada cambio.
         </EmptyState>
       )}
 
-      <div className="flex flex-col gap-3">
-        {status?.projects.map((p) => {
+      <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
+        {projects.map((p) => {
           const deploying = isDeploying(p);
-          const b = badge(p, deploying);
+          const st = statusOf(p, deploying);
           return (
-            <div key={p.name} className="surface flex flex-col gap-2.5 px-5 py-4 transition-colors hover:border-line-strong">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[15px] font-semibold">{p.name}</span>
-                <span className={`chip ${b.cls}`}>{b.text}</span>
-                {p.hasEnv && (
-                  <span className="flex items-center gap-1 rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted" title="Tiene variables de entorno">
-                    <IconVariable size={12} /> env
-                  </span>
-                )}
-                {p.hasKey && (
-                  <span className="flex items-center gap-1 rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted" title="Usa clave de despliegue propia">
-                    <IconKey size={12} /> clave
-                  </span>
-                )}
-                <span className="ml-auto text-[12px] text-faint">
-                  {p.mode === "static" ? "estático" : `:${p.mode}`} {p.tsPort ? `→ puerto ${p.tsPort}` : ""}
-                </span>
+            <article
+              key={p.name}
+              className={`flex flex-col gap-3 rounded-2xl border border-line bg-card p-4 shadow-card transition-colors hover:border-line-strong ${p.paused ? "opacity-70" : ""}`}
+            >
+              <div className="flex items-center gap-3">
+                <AppIcon app={iconFor(p)} size={46} solid />
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-[15px] font-semibold tracking-[-0.012em]">{p.name}</h2>
+                  <div className="mt-0.5">
+                    <StatusChip tone={st.tone}>{st.text}</StatusChip>
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-2 text-[12px] text-muted">
-                {p.commit ? (
-                  <>
-                    <code className="rounded bg-hover px-1 text-[11px]">{p.commit}</code>
-                    <span className="truncate">{p.subject}</span>
-                    <span className="shrink-0 text-faint">
-                      · {p.branch} · {ago(p.committedAt)}
-                    </span>
-                  </>
+              {deploying && (
+                <div className="h-1.5 overflow-hidden rounded-full bg-hover" role="progressbar" aria-label={`Publicando ${p.name}`}>
+                  <div className="h-full w-full animate-pulse rounded-full bg-accent/70" />
+                </div>
+              )}
+              <div className="min-w-0 text-[12.5px]">
+                <div className="truncate">{p.commit ? `«${p.subject}»` : p.repo}</div>
+                <div className="text-[12px] text-muted">{whenOf(p, deploying)}</div>
+              </div>
+              <div className="mt-auto flex gap-1.5 border-t border-line pt-3">
+                <button className="btn flex-1 justify-center" onClick={() => setSelected(p.name)}>
+                  Detalles
+                </button>
+                {p.paused ? (
+                  <button className="btn-primary flex-1 justify-center" onClick={() => togglePause(p)} disabled={busy === p.name}>
+                    Reanudar
+                  </button>
                 ) : (
-                  <span className="text-faint">Sin clonar todavía · {p.repo}</span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button className="btn" onClick={() => open(p)} disabled={!p.url || p.paused}>
-                  <IconExternalLink size={14} /> Abrir
-                </button>
-                <button className="btn" onClick={() => redeploy(p)} disabled={deploying || p.paused}>
-                  <IconRocket size={14} /> Redesplegar
-                </button>
-                {(deploying || (projectLogs[p.name]?.length ?? 0) > 0) && (
-                  <button className="btn" onClick={() => setDialog({ kind: "deploy", name: p.name })}>
-                    <IconFileText size={14} /> Ver despliegue
+                  <button className="btn-primary flex-1 justify-center" onClick={() => open(p)} disabled={!p.url}>
+                    Abrir
                   </button>
                 )}
-                {p.mode !== "static" && (
-                  <>
-                    <button className="btn" onClick={() => setDialog({ kind: "env", name: p.name })}>
-                      <IconVariable size={14} /> Variables
-                    </button>
-                    <button className="btn" onClick={() => setDialog({ kind: "logs", name: p.name })} disabled={p.state === "none"}>
-                      <IconFileText size={14} /> Logs
-                    </button>
-                  </>
-                )}
-                <button className="btn" onClick={() => toggle(p)} disabled={busy === p.name || deploying}>
-                  {p.paused ? <IconPlayerPlay size={14} /> : <IconPlayerPause size={14} />}
-                  {p.paused ? "Reanudar" : "Pausar"}
-                </button>
               </div>
-            </div>
+            </article>
           );
         })}
+        {status && (
+          <button
+            className="flex min-h-[190px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong text-muted transition-colors hover:bg-hover/50"
+            onClick={() => setDialog({ kind: "new" })}
+          >
+            <span className="flex size-[46px] items-center justify-center rounded-xl bg-hover">
+              <IconPlus size={20} stroke={2} />
+            </span>
+            <span className="font-semibold text-fg">Nuevo proyecto</span>
+            <span className="text-[12px]">Desde un repositorio de GitHub</span>
+          </button>
+        )}
       </div>
-
-      {dialog?.kind === "new" && status && <NewProjectDialog status={status} onClose={() => setDialog(null)} onChanged={load} />}
-      {dialog?.kind === "env" && status && <EnvDialog name={dialog.name} dir={status.dir} onClose={() => setDialog(null)} onSaved={load} />}
-      {dialog?.kind === "deploy" && <DeployLogDialog name={dialog.name} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "logs" && <LogsDialog name={`site-${dialog.name}`} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? defaults().timerUnit} onClose={() => setDialog(null)} />}
+      {dialogs}
     </div>
   );
 }
@@ -259,7 +386,7 @@ function TimerLogDialog({ unit, onClose }: { unit: string; onClose: () => void }
     load();
   }, []);
   return (
-    <Modal title={`Despliegue automático (${unit}.timer)`} onClose={onClose} width={900}>
+    <Modal title={`Historial de publicaciones (${unit}.timer)`} onClose={onClose} width={900}>
       <div className="mb-2 flex justify-end">
         <button className="btn" onClick={load}>
           <IconRefresh size={14} /> Actualizar
