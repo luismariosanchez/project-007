@@ -20,6 +20,9 @@ pub const PROXY_CONTAINER: &str = "hub-caddy";
 #[cfg_attr(not(test), allow(dead_code))]
 /// Red de Docker compartida por Caddy y los contenedores `site-*`.
 pub const DOCKER_NETWORK: &str = "web";
+#[cfg_attr(not(test), allow(dead_code))]
+/// Etiqueta de las imágenes que construye `deploy.sh` (el `prune` solo borra esas).
+pub const IMAGE_LABEL: &str = "homelab-hub=1";
 /// Nombre válido de proyecto (igual que `valid_name` en `hubctl.sh`).
 pub const PROJECT_NAME_RE: &str = r"^[a-z0-9][a-z0-9_]{0,40}$";
 
@@ -140,6 +143,17 @@ mod tests {
     fn deploy_coincide_con_defaults() {
         assert!(assigns(DEPLOY_SH, "PROXY", PROXY_CONTAINER), "PROXY en deploy.sh");
         assert!(assigns(DEPLOY_SH, "NETWORK", DOCKER_NETWORK), "NETWORK en deploy.sh");
+        assert!(assigns(DEPLOY_SH, "IMAGE_LABEL", IMAGE_LABEL), "IMAGE_LABEL en deploy.sh");
+    }
+
+    #[test]
+    fn el_prune_solo_borra_imagenes_del_hub() {
+        let prunes: Vec<&str> = DEPLOY_SH.lines().filter(|l| l.contains("image prune")).collect();
+        assert!(!prunes.is_empty());
+        for l in prunes {
+            assert!(l.contains("--filter \"label=$IMAGE_LABEL\""), "prune sin filtro: {l}");
+        }
+        assert!(DEPLOY_SH.contains("docker build -q --label \"$IMAGE_LABEL\""));
     }
 
     #[test]

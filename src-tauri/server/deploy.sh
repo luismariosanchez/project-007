@@ -16,6 +16,7 @@ cd "$W" || exit 1
 NETWORK=web
 PROXY=hub-caddy
 NODE_IMAGE=node:22-alpine
+IMAGE_LABEL=homelab-hub=1   # Etiqueta de las imágenes site-* (para limpiar solo las nuestras).
 # shellcheck disable=SC1091
 [[ -f hub.conf ]] && source ./hub.conf
 
@@ -64,13 +65,14 @@ deploy_container() {
   if [[ -f dockerfiles/$n.Dockerfile ]]; then df="dockerfiles/$n.Dockerfile"; else df="$ctx/Dockerfile"; fi
   [[ -f $df ]] || { log "$n" "no hay Dockerfile"; fail "$n" build; return; }
   log "$n" "construyendo imagen site-$n…"
-  DOCKER_BUILDKIT=1 docker build -q -t "site-$n" -f "$df" "$ctx" 2>&1 || { fail "$n" build; return; }
+  DOCKER_BUILDKIT=1 docker build -q --label "$IMAGE_LABEL" -t "site-$n" -f "$df" "$ctx" 2>&1 || { fail "$n" build; return; }
   [[ -f dockerfiles/$n.args ]] && extra=$(cat "dockerfiles/$n.args")
   docker rm -f "site-$n" >/dev/null 2>&1
   # shellcheck disable=SC2086
   docker run -d --name "site-$n" --network "$NETWORK" --restart unless-stopped $extra "site-$n" >/dev/null 2>&1 \
     || { fail "$n" arranque; return; }
-  docker image prune -f >/dev/null 2>&1
+  # Solo las imágenes huérfanas construidas por el hub, no las del resto del servidor.
+  docker image prune -f --filter "label=$IMAGE_LABEL" >/dev/null 2>&1
   rm -f ".failed-$n"
   log "$n" "en marcha"
 }
