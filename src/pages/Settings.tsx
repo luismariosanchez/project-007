@@ -187,6 +187,7 @@ function ServerSettings() {
       extraPorts: extra,
       discoveryIntervalMin: Math.max(d.discoveryIntervalMinMin, Math.round(s.discoveryIntervalMin) || d.discoveryIntervalMin),
       healthIntervalSec: Math.max(d.healthIntervalSecMin, Math.round(s.healthIntervalSec) || d.healthIntervalSec),
+      dockerIntervalSec: Math.max(d.dockerIntervalSecMin, Math.round(s.dockerIntervalSec) || d.dockerIntervalSec),
     };
   };
 
@@ -282,6 +283,11 @@ function ServerSettings() {
           "Host para las URLs de los contenedores",
           "Vacío = se deduce del destino SSH usando el nombre de Tailscale (p. ej. mi-servidor.tu-tailnet.ts.net).",
           <input className="field" value={s.dockerUrlHost} onChange={(e) => set("dockerUrlHost", e.target.value)} placeholder="mi-servidor.tu-tailnet.ts.net" />,
+        )}
+        {field(
+          "Consultar contenedores cada (s)",
+          `Para la bandeja, el buscador y los avisos de caídas. Mínimo ${defaults().dockerIntervalSecMin}.`,
+          <input className="field" type="number" min={defaults().dockerIntervalSecMin} value={s.dockerIntervalSec} onChange={(e) => set("dockerIntervalSec", Number(e.target.value))} />,
         )}
         <div className="flex items-center gap-3">
           <button type="button" className="btn" onClick={testSsh} disabled={testing || !s.sshTarget.trim()}>

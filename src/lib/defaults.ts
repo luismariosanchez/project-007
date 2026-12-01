@@ -12,6 +12,8 @@ export interface Defaults {
   discoveryIntervalMinMin: number;
   healthIntervalSec: number;
   healthIntervalSecMin: number;
+  dockerIntervalSec: number;
+  dockerIntervalSecMin: number;
 }
 
 let loaded: Defaults | null = null;

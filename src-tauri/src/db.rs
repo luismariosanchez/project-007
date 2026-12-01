@@ -96,6 +96,8 @@ pub struct Settings {
     pub extra_ports: Vec<u16>,
     pub discovery_interval_min: u64,
     pub health_interval_sec: u64,
+    /// Cada cuánto se consulta la lista de contenedores Docker.
+    pub docker_interval_sec: u64,
     /// Carpeta de despliegue de proyectos en el servidor (sites.conf, deploy.sh, Caddy…).
     pub projects_dir: String,
     /// Atajo global que abre el buscador desde cualquier sitio (vacío = desactivado).
@@ -120,6 +122,7 @@ impl Default for Settings {
             extra_ports: vec![],
             discovery_interval_min: defaults::DISCOVERY_INTERVAL_MIN,
             health_interval_sec: defaults::HEALTH_INTERVAL_SEC,
+            docker_interval_sec: defaults::DOCKER_INTERVAL_SEC,
             global_hotkey: defaults::GLOBAL_HOTKEY.into(),
             notify_down: true,
             notify_deploy: true,

@@ -6,6 +6,7 @@ use serde_json::json;
 use std::{
     collections::{HashMap, HashSet},
     sync::LazyLock,
+    time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
@@ -68,7 +69,8 @@ pub async fn docker_loop(app: AppHandle) {
             }
             prev = list.iter().map(|c| (c.name.clone(), c.state.clone())).collect();
         }
-        tokio::time::sleep(defaults::DOCKER_POLL).await;
+        let secs = settings.docker_interval_sec.max(defaults::DOCKER_INTERVAL_SEC_MIN);
+        tokio::time::sleep(Duration::from_secs(secs)).await;
     }
 }
 

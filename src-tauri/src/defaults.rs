@@ -40,8 +40,9 @@ pub const DISCOVERY_INTERVAL_MIN_MIN: u64 = 1;
 /// Comprobación de salud de las apps (segundos) y mínimo permitido.
 pub const HEALTH_INTERVAL_SEC: u64 = 30;
 pub const HEALTH_INTERVAL_SEC_MIN: u64 = 10;
-/// Consulta de contenedores Docker.
-pub const DOCKER_POLL: Duration = Duration::from_secs(60);
+/// Consulta de contenedores Docker (segundos) y mínimo permitido.
+pub const DOCKER_INTERVAL_SEC: u64 = 60;
+pub const DOCKER_INTERVAL_SEC_MIN: u64 = 15;
 /// Espera tras una acción sobre un contenedor antes de volver a leer la lista.
 pub const DOCKER_REFRESH_DELAY: Duration = Duration::from_secs(2);
 /// Buscar actualizaciones: primera vez tras arrancar y luego periódicamente.
@@ -86,6 +87,8 @@ pub struct Defaults {
     pub discovery_interval_min_min: u64,
     pub health_interval_sec: u64,
     pub health_interval_sec_min: u64,
+    pub docker_interval_sec: u64,
+    pub docker_interval_sec_min: u64,
 }
 
 #[tauri::command]
@@ -101,6 +104,8 @@ pub fn get_defaults() -> Defaults {
         discovery_interval_min_min: DISCOVERY_INTERVAL_MIN_MIN,
         health_interval_sec: HEALTH_INTERVAL_SEC,
         health_interval_sec_min: HEALTH_INTERVAL_SEC_MIN,
+        docker_interval_sec: DOCKER_INTERVAL_SEC,
+        docker_interval_sec_min: DOCKER_INTERVAL_SEC_MIN,
     }
 }
 
