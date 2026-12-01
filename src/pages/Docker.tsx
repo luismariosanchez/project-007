@@ -82,7 +82,7 @@ export function Docker() {
   const running = list?.filter((c) => c.state === "running").length ?? 0;
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5 px-8 py-7">
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-5 px-8 py-6">
       <PageHeader title="Contenedores" subtitle={list ? `${running} en marcha de ${list.length}` : "Cargando…"}>
         <button className="btn" onClick={() => openTerminal()} title="Abrir una terminal SSH en el servidor">
           <IconTerminal2 size={15} />

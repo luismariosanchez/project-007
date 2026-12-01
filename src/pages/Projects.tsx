@@ -144,7 +144,7 @@ export function Projects() {
   if (notReady) return <ServerSetup onReady={load} />;
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5 px-8 py-7">
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-5 px-8 py-6">
       <PageHeader
         title="Proyectos"
         subtitle={
