@@ -59,9 +59,9 @@ export function buildItems(q: string, apps: AppEntry[], containers: Container[] 
   const actions: (PaletteItem & { words?: string })[] = [
     { key: "term", label: "Terminal del servidor", words: "ssh consola shell", icon: actionIcon(IconTerminal2), run: () => act.terminal() },
     { key: "scan", label: "Buscar servicios ahora", words: "descubrir escanear", icon: actionIcon(IconRadar), run: act.scan },
-    { key: "v-home", label: "Ir a Inicio", icon: actionIcon(IconHome2), run: () => act.view("home") },
+    { key: "v-home", label: "Ir a Apps", icon: actionIcon(IconHome2), run: () => act.view("home") },
     { key: "v-projects", label: "Ir a Proyectos", words: "deploy desplegar", icon: actionIcon(IconFolders), run: () => act.view("projects") },
-    { key: "v-docker", label: "Ir a Docker", words: "contenedores", icon: actionIcon(IconBrandDocker), run: () => act.view("docker") },
+    { key: "v-docker", label: "Ir a Contenedores", words: "docker", icon: actionIcon(IconBrandDocker), run: () => act.view("docker") },
     { key: "v-settings", label: "Ir a Ajustes", words: "configuración opciones", icon: actionIcon(IconSettings), run: () => act.view("settings") },
   ];
   list.push(...actions.filter((a) => !query || matches(query, `${a.label} ${a.words ?? ""}`.toLowerCase())));
@@ -74,9 +74,9 @@ export function buildItems(q: string, apps: AppEntry[], containers: Container[] 
         ? [
             ["restart", `Reiniciar ${c.name}`, IconRotateClockwise, () => act.docker(c.name, "restart")],
             ["term", `Terminal en ${c.name}`, IconTerminal2, () => act.terminal(c.name)],
-            ["stop", `Parar ${c.name}`, IconPlayerStop, () => act.docker(c.name, "stop")],
+            ["stop", `Apagar ${c.name}`, IconPlayerStop, () => act.docker(c.name, "stop")],
           ]
-        : [["start", `Iniciar ${c.name}`, IconPlayerPlay, () => act.docker(c.name, "start")]];
+        : [["start", `Encender ${c.name}`, IconPlayerPlay, () => act.docker(c.name, "start")]];
       for (const [k, label, I, run] of ops) {
         if (matches(query, `${label} contenedor docker ${c.image}`.toLowerCase())) {
           list.push({ key: `dk-${k}-${c.name}`, label, hint: c.status, icon: actionIcon(I), run });

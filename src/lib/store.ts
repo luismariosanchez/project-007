@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, errorText, type AppEntry, type AppStatus, type HubCmd, type Report } from "./api";
 import { readTheme, writeTheme, type Theme } from "./theme";
+import { pushRecent } from "./recent";
 
 export const VIEW_LABELS = {
   home: "Apps",
@@ -33,7 +34,7 @@ function writeAdvanced(on: boolean) {
 export type OpenMode = "window" | "tab";
 const OPEN_MODE_KEY = "homelab-hub.open-mode";
 
-function readOpenMode(): OpenMode {
+export function readOpenMode(): OpenMode {
   try {
     return localStorage.getItem(OPEN_MODE_KEY) === "tab" ? "tab" : "window";
   } catch {
@@ -189,6 +190,7 @@ export const useHub = create<State>((set, get) => ({
   setOpenWindows: (openWindows) => set({ openWindows }),
 
   openApp: (a) => {
+    pushRecent(a.id);
     if (get().openMode === "window") {
       api.appWindowOpen(a.id, a.url, a.name).catch((e) => get().toast(errorText(e), "error"));
       return;
