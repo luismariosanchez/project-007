@@ -156,7 +156,7 @@ export function Docker() {
             {list ? `${running.length} funcionando · ${stopped.length} ${stopped.length === 1 ? "apagado" : "apagados"}` : "Cargando…"}
           </p>
         </div>
-        <div className="segmented" role="group" aria-label="Filtrar">
+        <div className="segmented segmented-sm" role="group" aria-label="Filtrar">
           {(
             [
               ["all", "Todos"],

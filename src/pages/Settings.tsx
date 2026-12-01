@@ -214,7 +214,7 @@ export function SettingsPage() {
             />
           </Row>
           <Row icon={<RowIcon icon={IconMoon} color="#5856d6" />} label="Tema">
-            <div className="segmented" role="group" aria-label="Tema">
+            <div className="segmented segmented-sm" role="group" aria-label="Tema">
               {THEMES.map((t) => (
                 <button key={t.value} type="button" aria-pressed={theme === t.value} onClick={() => setTheme(t.value)}>
                   {t.label}
@@ -226,7 +226,7 @@ export function SettingsPage() {
 
         <Group title="Apps">
           <Row icon={<RowIcon icon={IconAppWindow} color="#2e9e5b" />} label="Abrir las apps en">
-            <div className="segmented" role="group" aria-label="Dónde abrir las apps">
+            <div className="segmented segmented-sm" role="group" aria-label="Dónde abrir las apps">
               <button type="button" aria-pressed={openMode === "window"} onClick={() => setOpenMode("window")}>
                 Su propia ventana
               </button>

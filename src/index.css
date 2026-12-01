@@ -190,7 +190,7 @@ select:focus-visible {
 
 /* Buscador global: ventana sin bordes del tamaño del contenido. */
 .launcher body {
-  background: var(--elevated);
+  background: transparent;
 }
 .launcher #root {
   height: auto;
@@ -208,4 +208,12 @@ select:focus-visible {
    abierto (barra estirada sobre la ventana), se siga viendo la web por debajo. */
 .appbar body {
   background: transparent;
+}
+
+/* Segmentado pequeño (Ajustes y filtros): esquinas 8 / 6 px; el de la barra superior es 10 / 8. */
+.segmented.segmented-sm {
+  @apply rounded-lg p-[2px];
+}
+.segmented.segmented-sm > button {
+  @apply h-[26px] rounded-md text-[12.5px];
 }

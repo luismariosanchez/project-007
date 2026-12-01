@@ -88,24 +88,27 @@ export function Launcher() {
   );
 
   return (
-    <div ref={rootRef} className="flex max-h-[560px] flex-col overflow-hidden bg-elevated">
-      <PaletteBody
-        apps={apps}
-        containers={containers}
-        actions={actions}
-        onClose={() => api.launcherHide()}
-        resetKey={shown}
-        grid={grid}
-        status={status}
-        onOpenApp={(a, inBrowser) => {
-          if (inBrowser) {
-            pushRecent(a.id);
-            openUrl(a.url).catch(() => {});
-          } else openApp(a);
-        }}
-        onAllApps={() => toMain({ type: "view", view: "home" })}
-      />
-      {error && <p className="border-t border-line px-4 py-2 text-[12px] text-bad">{error}</p>}
+    // Margen transparente alrededor para la sombra; la tarjeta lleva las esquinas de 16 px del diseño.
+    <div ref={rootRef} className="p-3">
+      <div className="flex max-h-[560px] flex-col overflow-hidden rounded-2xl border border-line bg-elevated shadow-[0_12px_32px_-8px_#0f172a59,0_2px_6px_#0f172a1a]">
+        <PaletteBody
+          apps={apps}
+          containers={containers}
+          actions={actions}
+          onClose={() => api.launcherHide()}
+          resetKey={shown}
+          grid={grid}
+          status={status}
+          onOpenApp={(a, inBrowser) => {
+            if (inBrowser) {
+              pushRecent(a.id);
+              openUrl(a.url).catch(() => {});
+            } else openApp(a);
+          }}
+          onAllApps={() => toMain({ type: "view", view: "home" })}
+        />
+        {error && <p className="border-t border-line px-4 py-2 text-[12px] text-bad">{error}</p>}
+      </div>
     </div>
   );
 }

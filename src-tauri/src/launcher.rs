@@ -7,7 +7,8 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "launcher";
-const WIDTH: f64 = 520.0;
+/// Ancho de la tarjeta (520) más el margen transparente para su sombra (12 por lado).
+const WIDTH: f64 = 544.0;
 
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
@@ -42,7 +43,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .minimizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .shadow(true)
+        // Ventana transparente: la tarjeta redondeada y su sombra las pinta la interfaz.
+        .transparent(true)
+        .shadow(false)
         .visible(false)
         .focused(false)
         .build()?;
@@ -101,7 +104,7 @@ pub fn launcher_hide(app: AppHandle) {
 #[tauri::command]
 pub fn launcher_resize(app: AppHandle, height: f64) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.set_size(LogicalSize::new(WIDTH, height.clamp(56.0, 560.0)));
+        let _ = w.set_size(LogicalSize::new(WIDTH, height.clamp(80.0, 600.0)));
     }
 }
 
