@@ -12,7 +12,7 @@ const MENU_W = 224;
 /** Icono de app en la cuadrícula del inicio: clic para abrir, clic derecho para el menú, arrastrar para ordenar. */
 export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) => void }) {
   const status = useHub((s) => s.status[String(app.id)]);
-  const isOpen = useHub((s) => s.tabs.some((t) => t.appId === app.id));
+  const isOpen = useHub((s) => s.openWindows.includes(app.id) || s.tabs.some((t) => t.appId === app.id));
   const openApp = useHub((s) => s.openApp);
   const toast = useHub((s) => s.toast);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

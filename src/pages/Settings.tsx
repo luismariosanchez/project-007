@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  IconAppWindow,
   IconBell,
   IconChevronDown,
   IconDownload,
@@ -33,6 +34,8 @@ export function SettingsPage() {
   const advanced = useHub((s) => s.advanced);
   const setAdvanced = useHub((s) => s.setAdvanced);
   const setView = useHub((s) => s.setView);
+  const openMode = useHub((s) => s.openMode);
+  const setOpenMode = useHub((s) => s.setOpenMode);
 
   const [s, setS] = useState<Settings | null>(null);
   const [hosts, setHosts] = useState("");
@@ -222,6 +225,16 @@ export function SettingsPage() {
         </Group>
 
         <Group title="Apps">
+          <Row icon={<RowIcon icon={IconAppWindow} color="#2e9e5b" />} label="Abrir las apps en">
+            <div className="segmented" role="group" aria-label="Dónde abrir las apps">
+              <button type="button" aria-pressed={openMode === "window"} onClick={() => setOpenMode("window")}>
+                Su propia ventana
+              </button>
+              <button type="button" aria-pressed={openMode === "tab"} onClick={() => setOpenMode("tab")}>
+                Pestañas
+              </button>
+            </div>
+          </Row>
           <Row icon={<RowIcon icon={IconSparkles} color="#ff9500" />} label="Añadir solas las apps nuevas que encuentre" htmlFor="autoAdd">
             <Switch id="autoAdd" checked={s.autoAdd} onChange={toggle("autoAdd")} />
           </Row>

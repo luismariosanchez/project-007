@@ -70,6 +70,13 @@ export interface UpdateInfo {
 export type TermEvent = { t: "data"; d: string } | { t: "exit"; code: number | null };
 
 /** Acciones que llegan desde la bandeja, las notificaciones o el buscador global. */
+/** Datos de una ventana propia de app (los pide su barra). */
+export interface AppWindowInfo {
+  appId: number | null;
+  title: string;
+  url: string;
+}
+
 export type HubCmd =
   | { type: "openApp"; id: number }
   | { type: "openUrl"; url: string }
@@ -228,6 +235,10 @@ export const api = {
   projectServerInit: (ts: string, ip: string) => invoke<string>("project_server_init", { ts, ip }),
   exportConfig: () => invoke<string>("export_config"),
   importConfig: (json: string, withSettings: boolean) => invoke<number>("import_config", { json, withSettings }),
+  appWindowOpen: (appId: number | null, url: string, title: string) => invoke<void>("app_window_open", { appId, url, title }),
+  appWindowInfo: (label: string) => invoke<AppWindowInfo>("app_window_info", { label }),
+  appWindowList: () => invoke<number[]>("app_window_list"),
+  appWindowZoom: (label: string, scale: number) => invoke<void>("app_window_zoom", { label, scale }),
   tabOpen: (label: string, url: string, bounds: Bounds) => invoke<void>("tab_open", { label, url, bounds }),
   tabSetBounds: (label: string, bounds: Bounds) => invoke<void>("tab_set_bounds", { label, bounds }),
   tabHideAll: () => invoke<void>("tab_hide_all"),

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, type AppEntry, type AppStatus, type HubCmd, type Report } from "./api";
+import { api, errorText, type AppEntry, type AppStatus, type HubCmd, type Report } from "./api";
 import { readTheme, writeTheme, type Theme } from "./theme";
 
 export const VIEW_LABELS = {
@@ -26,6 +26,34 @@ function writeAdvanced(on: boolean) {
     localStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
   } catch (error) {
     console.warn("No se pudo guardar el modo avanzado", error);
+  }
+}
+
+/** Dónde se abren las apps: cada una en su ventana (por defecto) o en pestañas del hub. */
+export type OpenMode = "window" | "tab";
+const OPEN_MODE_KEY = "homelab-hub.open-mode";
+
+function readOpenMode(): OpenMode {
+  try {
+    return localStorage.getItem(OPEN_MODE_KEY) === "tab" ? "tab" : "window";
+  } catch {
+    return "window";
+  }
+}
+
+function writeOpenMode(mode: OpenMode) {
+  try {
+    localStorage.setItem(OPEN_MODE_KEY, mode);
+  } catch (error) {
+    console.warn("No se pudo guardar dónde abrir las apps", error);
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
   }
 }
 
@@ -60,6 +88,9 @@ interface State {
   view: View;
   theme: Theme;
   advanced: boolean;
+  openMode: OpenMode;
+  /** Ids de las apps que tienen su propia ventana abierta. */
+  openWindows: number[];
   overlays: number;
   infoOpen: boolean;
   paletteOpen: boolean;
@@ -85,6 +116,8 @@ interface State {
   setView: (v: View) => void;
   setTheme: (theme: Theme) => void;
   setAdvanced: (on: boolean) => void;
+  setOpenMode: (mode: OpenMode) => void;
+  setOpenWindows: (ids: number[]) => void;
   openApp: (a: AppEntry) => void;
   openUrl: (url: string, title?: string) => void;
   activate: (id: string) => void;
@@ -114,6 +147,8 @@ export const useHub = create<State>((set, get) => ({
   view: "home",
   theme: readTheme(),
   advanced: readAdvanced(),
+  openMode: readOpenMode(),
+  openWindows: [],
   overlays: 0,
   infoOpen: false,
   paletteOpen: false,
@@ -145,8 +180,17 @@ export const useHub = create<State>((set, get) => ({
     writeAdvanced(advanced);
     set({ advanced });
   },
+  setOpenMode: (openMode) => {
+    writeOpenMode(openMode);
+    set({ openMode });
+  },
+  setOpenWindows: (openWindows) => set({ openWindows }),
 
   openApp: (a) => {
+    if (get().openMode === "window") {
+      api.appWindowOpen(a.id, a.url, a.name).catch((e) => get().toast(errorText(e), "error"));
+      return;
+    }
     const existing = get().tabs.find((t) => t.appId === a.id);
     if (existing) return set({ active: existing.id });
     const id = `tab-${++tabCounter}`;
@@ -158,6 +202,10 @@ export const useHub = create<State>((set, get) => ({
   openUrl: (url, title) => {
     const match = get().apps.find((a) => a.url === url);
     if (match) return get().openApp(match);
+    if (get().openMode === "window") {
+      api.appWindowOpen(null, url, title ?? hostOf(url)).catch((e) => get().toast(errorText(e), "error"));
+      return;
+    }
     const id = `tab-${++tabCounter}`;
     set((s) => ({
       tabs: [...s.tabs, { id, title: title ?? url, url, currentUrl: url }],
