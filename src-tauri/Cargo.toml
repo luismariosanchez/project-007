@@ -23,7 +23,6 @@ futures = "0.3"
 regex = "1"
 url = "2"
 base64 = "0.22"
-anyhow = "1"
 tauri-plugin-global-shortcut = "2"
 portable-pty = "0.9"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

@@ -51,7 +51,7 @@ pub fn make_url(scheme: &str, host: &str, port: u16) -> String {
 /// Convierte `jellyfin_server-1` en `Jellyfin Server 1`.
 pub fn prettify(name: &str) -> String {
     name.trim_start_matches('/')
-        .split(|c: char| c == '-' || c == '_' || c == '.')
+        .split(['-', '_', '.'])
         .filter(|s| !s.is_empty())
         .map(|w| {
             let mut ch = w.chars();

@@ -123,7 +123,6 @@ function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       termRef.current = null;
       api.termClose(id).catch(() => {});
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.id, session]);
 
   // Tema claro/oscuro.

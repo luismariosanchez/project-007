@@ -277,5 +277,5 @@ export function hostLabel(url: string): string {
 }
 
 /** Error del backend cuando la carpeta de despliegue del servidor aún no está preparada. */
-export const NOT_READY = "SERVIDOR_SIN_PREPARAR";
+const NOT_READY = "SERVIDOR_SIN_PREPARAR";
 export const isNotReady = (e: unknown) => errorText(e).startsWith(NOT_READY);

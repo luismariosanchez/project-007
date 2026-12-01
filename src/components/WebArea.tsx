@@ -50,7 +50,6 @@ export function WebArea() {
       return;
     }
     api.tabOpen(tab.id, tab.url, rectOf(holeRef.current)).catch((e) => toast(errorText(e), "error"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, hidden]);
 
   // Seguir el tamaño del hueco (redimensionar ventana, abrir el panel de info…).

@@ -44,6 +44,8 @@ fn size(cols: u16, rows: u16) -> PtySize {
 
 /// Abre una terminal en el servidor (o dentro de `container`).
 #[tauri::command]
+// Es un comando Tauri: los argumentos llegan sueltos desde el frontend (invoke("term_open", {...})).
+#[allow(clippy::too_many_arguments)]
 pub fn term_open(
     app: AppHandle,
     state: State<AppState>,
