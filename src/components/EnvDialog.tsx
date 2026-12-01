@@ -6,7 +6,18 @@ import { Modal } from "./Modal";
 
 const LINE_RE = /^\s*(#.*)?$|^\s*[A-Za-z_][A-Za-z0-9_]*=.*$/;
 
-export function EnvDialog({ name, onClose, onSaved }: { name: string; onClose: () => void; onSaved: () => void }) {
+export function EnvDialog({
+  name,
+  dir,
+  onClose,
+  onSaved,
+}: {
+  name: string;
+  /** Carpeta de despliegue en el servidor (projects::Status.dir). */
+  dir: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const toast = useHub((s) => s.toast);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -38,7 +49,7 @@ export function EnvDialog({ name, onClose, onSaved }: { name: string; onClose: (
     <Modal title={`Variables · ${name}`} onClose={onClose} width={640}>
       <p className="mb-3 flex items-start gap-2 text-[12px] text-faint">
         <IconLock size={15} className="mt-0.5 shrink-0" />
-        Se guardan solo en el servidor, en ~/webserver/env/{name}.env con permisos 600, y se pasan al contenedor con --env-file.
+        Se guardan solo en el servidor, en {`${dir}/env/${name}.env`} con permisos 600, y se pasan al contenedor con --env-file.
         Al guardar, el contenedor se recrea para aplicarlas.
       </p>
       <textarea
