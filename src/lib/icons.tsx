@@ -29,7 +29,7 @@ import {
 } from "@tabler/icons-react";
 import type { AppEntry } from "./api";
 
-export const ICONS: Record<string, Icon> = {
+const ICONS: Record<string, Icon> = {
   movie: IconMovie,
   photo: IconPhoto,
   music: IconMusic,
@@ -74,7 +74,7 @@ export const CATEGORY_ORDER = [
 
 const HUES = [210, 265, 330, 25, 45, 150, 180, 290, 0, 120];
 
-export function hueFor(text: string): number {
+function hueFor(text: string): number {
   let h = 0;
   for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return HUES[h % HUES.length];

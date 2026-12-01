@@ -3,7 +3,7 @@ import { IconX } from "@tabler/icons-react";
 import { useHub } from "../lib/store";
 
 /** Mientras haya un modal abierto se ocultan los webviews nativos (que siempre quedan por encima del HTML). */
-export function useOverlay(open: boolean) {
+function useOverlay(open: boolean) {
   const push = useHub((s) => s.pushOverlay);
   const pop = useHub((s) => s.popOverlay);
   useEffect(() => {
