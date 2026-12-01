@@ -1,10 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type AppStatus, type HubCmd, type Report } from "./lib/api";
 import { useHub, type Shortcut } from "./lib/store";
 import { TerminalLayer } from "./components/TerminalView";
-import { TabBar } from "./components/TabBar";
-import { Sidebar } from "./components/Sidebar";
+import { TabStrip, TopBar, TopBarSlotProvider } from "./components/TopBar";
 import { WebArea } from "./components/WebArea";
 import { CommandPalette } from "./components/CommandPalette";
 import { Toasts } from "./components/Toasts";
@@ -18,6 +17,7 @@ export default function App() {
   const active = useHub((s) => s.active);
   const view = useHub((s) => s.view);
   const paletteOpen = useHub((s) => s.paletteOpen);
+  const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const s = useHub.getState();
@@ -97,10 +97,10 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full">
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TabBar />
+    <TopBarSlotProvider value={actionsSlot}>
+      <div className="flex h-full flex-col">
+        <TopBar slotRef={setActionsSlot} />
+        <TabStrip />
         <main className="relative min-h-0 flex-1">
           {active === "home" ? (
             <div key={view} className="absolute inset-0 animate-fade-in overflow-auto">
@@ -114,9 +114,9 @@ export default function App() {
           <WebArea />
           <TerminalLayer />
         </main>
+        {paletteOpen && <CommandPalette />}
+        <Toasts />
       </div>
-      {paletteOpen && <CommandPalette />}
-      <Toasts />
-    </div>
+    </TopBarSlotProvider>
   );
 }

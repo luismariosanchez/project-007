@@ -15,9 +15,11 @@ const THEMES = [
 export function SettingsPage() {
   const theme = useHub((s) => s.theme);
   const setTheme = useHub((s) => s.setTheme);
+  const advanced = useHub((s) => s.advanced);
+  const setAdvanced = useHub((s) => s.setAdvanced);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 px-8 py-8">
+    <div className="mx-auto flex max-w-[640px] flex-col gap-5 px-6 py-6">
       <h1 className="page-title">Ajustes</h1>
       <section className="surface flex flex-wrap items-center justify-between gap-3 p-5">
         <h2 id="appearance-title" className="section-title">Apariencia</h2>
@@ -32,6 +34,20 @@ export function SettingsPage() {
             </label>
           ))}
         </fieldset>
+      </section>
+      <section className="surface flex items-center justify-between gap-4 p-5">
+        <label htmlFor="advanced-mode" className="flex flex-col gap-0.5">
+          <span className="font-medium">Mostrar Proyectos y Contenedores</span>
+          <span className="text-[12px] text-muted">Para gestionar Docker y publicar webs desde GitHub. Aparecen en la barra superior.</span>
+        </label>
+        <input
+          id="advanced-mode"
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={advanced}
+          onChange={(e) => setAdvanced(e.target.checked)}
+        />
       </section>
       <ServerSettings />
       <UpdatesSection />

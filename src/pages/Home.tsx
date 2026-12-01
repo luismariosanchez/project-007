@@ -22,6 +22,7 @@ export function Home() {
   const status = useHub((s) => s.status);
   const discovering = useHub((s) => s.discovering);
   const toast = useHub((s) => s.toast);
+  const setView = useHub((s) => s.setView);
   const [filter, setFilter] = useState("");
   const [dialog, setDialog] = useState<{ app?: AppEntry } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -84,16 +85,16 @@ export function Home() {
     );
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-7 px-8 py-9">
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-8 py-6">
       <PageHeader title={greeting()} subtitle={subtitle}>
         {apps.length > 0 && (
           <>
-            <button className="btn btn-lg" onClick={scan} disabled={discovering}>
-              {discovering ? <IconLoader2 size={19} className="animate-spin" /> : <IconSearch size={19} />}
+            <button className="btn" onClick={scan} disabled={discovering}>
+              {discovering ? <IconLoader2 size={14} className="animate-spin" /> : <IconSearch size={14} />}
               {discovering ? "Buscando…" : "Buscar servicios"}
             </button>
-            <button className="btn-primary btn-lg" onClick={() => setDialog({})}>
-              <IconPlus size={19} stroke={2.25} />
+            <button className="btn-primary" onClick={() => setDialog({})}>
+              <IconPlus size={14} stroke={2.25} />
               Añadir app
             </button>
           </>
@@ -129,6 +130,9 @@ export function Home() {
             <span className="font-semibold">{newApps.slice(0, 4).map((a) => a.name).join(", ")}</span>
             {newApps.length > 4 && ` y ${newApps.length - 4} más`}
           </span>
+          <button className="btn border-transparent bg-transparent font-semibold text-accent hover:bg-card" onClick={() => setView("discovery")}>
+            Ver
+          </button>
           <button className="btn" onClick={() => api.markSeen()}>
             Marcar como vistas
           </button>
@@ -159,7 +163,7 @@ export function Home() {
           {sections.map((s) => (
             <section key={s.title} className="flex flex-col gap-3">
               <h2 className="section-title px-1">
-                {s.star && <IconStar size={24} stroke={1.75} className="text-amber-500" aria-hidden="true" />}
+                {s.star && <IconStar size={14} stroke={2} className="text-amber-500" aria-hidden="true" />}
                 {s.title}
               </h2>
               <SortableContext items={s.items.map((a) => a.id)} strategy={verticalListSortingStrategy}>

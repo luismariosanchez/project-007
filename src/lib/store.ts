@@ -3,12 +3,31 @@ import { api, type AppEntry, type AppStatus, type HubCmd, type Report } from "./
 import { readTheme, writeTheme, type Theme } from "./theme";
 
 export const VIEW_LABELS = {
-  home: "Inicio",
+  home: "Apps",
   projects: "Proyectos",
   discovery: "Descubrimiento",
-  docker: "Docker",
+  docker: "Contenedores",
   settings: "Ajustes",
 };
+
+const ADVANCED_KEY = "homelab-hub.advanced";
+
+/** Modo avanzado: muestra Proyectos y Contenedores en la barra superior. */
+function readAdvanced(): boolean {
+  try {
+    return localStorage.getItem(ADVANCED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeAdvanced(on: boolean) {
+  try {
+    localStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
+  } catch (error) {
+    console.warn("No se pudo guardar el modo avanzado", error);
+  }
+}
 
 export type View = keyof typeof VIEW_LABELS;
 
@@ -40,6 +59,7 @@ interface State {
   active: string; // "home" o id de pestaña
   view: View;
   theme: Theme;
+  advanced: boolean;
   overlays: number;
   infoOpen: boolean;
   paletteOpen: boolean;
@@ -64,6 +84,7 @@ interface State {
   setStatus: (s: Record<string, AppStatus>) => void;
   setView: (v: View) => void;
   setTheme: (theme: Theme) => void;
+  setAdvanced: (on: boolean) => void;
   openApp: (a: AppEntry) => void;
   openUrl: (url: string, title?: string) => void;
   activate: (id: string) => void;
@@ -92,6 +113,7 @@ export const useHub = create<State>((set, get) => ({
   active: "home",
   view: "home",
   theme: readTheme(),
+  advanced: readAdvanced(),
   overlays: 0,
   infoOpen: false,
   paletteOpen: false,
@@ -118,6 +140,10 @@ export const useHub = create<State>((set, get) => ({
   setTheme: (theme) => {
     writeTheme(theme);
     set({ theme });
+  },
+  setAdvanced: (advanced) => {
+    writeAdvanced(advanced);
+    set({ advanced });
   },
 
   openApp: (a) => {
