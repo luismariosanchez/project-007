@@ -38,10 +38,13 @@ need_init() { [[ -f sites.conf && -f deploy.sh ]] || die "NOINIT No hay un entor
 site_line() { grep -E "^(#pausado )?$1[[:space:]]" sites.conf | head -1; }
 
 backup() {
-  local d="backups/hub-$(date +%Y%m%d-%H%M%S)"
+  local d
+  d="backups/hub-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$d"
   cp -a sites.conf docker-compose.yml Caddyfile.extra "$d"/ 2>/dev/null
   # Conservar solo las 20 copias más recientes de la app.
+  # Los nombres son backups/hub-AAAAMMDD-HHMMSS (sin espacios), así que ls es seguro aquí.
+  # shellcheck disable=SC2012
   ls -1dt backups/hub-* 2>/dev/null | tail -n +21 | xargs -r rm -rf
 }
 
@@ -89,14 +92,14 @@ cmd_status() {
   echo -e "N\t$(next_port)"
   echo -e "D\t$(systemctl --user is-active "$TIMER.timer" 2>/dev/null)\t$TIMER"
   for f in dockerfiles/*.Dockerfile; do [[ -f $f ]] && echo -e "T\t$(basename "$f" .Dockerfile)"; done
-  local paused name repo branch domain mode sub
+  local paused name repo branch _domain mode sub
   while read -r first rest; do
     [[ -z "${first:-}" ]] && continue
     paused=0
     if [[ "$first" == "#pausado" ]]; then paused=1; read -r first rest <<<"$rest"
     elif [[ "$first" == \#* ]]; then continue; fi
     name=$first
-    read -r repo branch domain mode sub <<<"$rest"
+    read -r repo branch _domain mode sub <<<"$rest"
     local dir="repos/$name" commit="" when="" subject="" failed=0 state="none"
     if [[ -d $dir/.git ]]; then
       commit=$(git -C "$dir" log -1 --format=%h 2>/dev/null)
@@ -130,7 +133,8 @@ cmd_check() {
   valid_name "$1"
   local k="$W/.deploy-keys/${1}_ed25519" ssh_cmd=(env)
   [[ -f $k ]] && ssh_cmd=(env "GIT_SSH_COMMAND=ssh -F /dev/null -i $k -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15")
-  "${ssh_cmd[@]}" git ls-remote --heads "$2" >/dev/null 2>&1 && echo "OK" || die "El servidor no puede leer $2"
+  if "${ssh_cmd[@]}" git ls-remote --heads "$2" >/dev/null 2>&1; then echo "OK"
+  else die "El servidor no puede leer $2"; fi
 }
 
 cmd_put_dockerfile() { # stdin = contenido; $2 = plantilla de la que copiar el .dockerignore
