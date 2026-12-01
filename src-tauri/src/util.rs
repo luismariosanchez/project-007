@@ -7,7 +7,7 @@ pub fn http_client(timeout_secs: u64) -> reqwest::Client {
         .timeout(Duration::from_secs(timeout_secs))
         .connect_timeout(crate::defaults::HTTP_CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::limited(5))
-        .user_agent("HomelabHub/0.1")
+        .user_agent(concat!("HomelabHub/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("cliente http")
 }

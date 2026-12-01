@@ -1,5 +1,9 @@
 # Homelab Hub
 
+[![CI](https://github.com/luismariosanchez/project-007/actions/workflows/ci.yml/badge.svg)](https://github.com/luismariosanchez/project-007/actions/workflows/ci.yml)
+[![Última versión](https://img.shields.io/github/v/release/luismariosanchez/project-007?label=versi%C3%B3n)](https://github.com/luismariosanchez/project-007/releases/latest)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
+
 App de escritorio para Windows (Tauri 2 + React) que reúne las webs y apps de tu servidor en un solo sitio:
 
 - **Pantalla de inicio** con tarjetas por categoría, estado en vivo (en línea / caída + latencia), favoritas y orden arrastrando.
@@ -36,12 +40,8 @@ npm run tauri dev      # desarrollo
 npm run tauri build    # instalador .msi / .exe en src-tauri/target/release/bundle
 ```
 
-El instalador va firmado para el actualizador, así que `tauri build` necesita tu clave. En PowerShell, antes de compilar:
-
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\homelab-hub.key"
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
-```
+El instalador va firmado para el actualizador, así que `tauri build` necesita la clave de firma: cómo
+configurarla (y cómo publicar versiones) está en [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión).
 
 1. **SSH sin contraseña** (una vez):
 
@@ -137,28 +137,12 @@ Para que el timer funcione sin sesión abierta: `sudo loginctl enable-linger $US
 
 Los enlaces nunca reinician ni paran nada: cualquier web podría lanzarlos.
 
-## Publicar una versión (y que se actualice sola)
+## Actualizaciones
 
-El hub busca versiones nuevas en GitHub Releases al arrancar y cada 6 horas, te avisa con una notificación y se instala desde **Ajustes → Actualizaciones**. Solo instala lo que esté firmado con tu clave.
-
-Una vez:
-
-1. La clave privada está en `C:\Users\<tú>\.tauri\homelab-hub.key` (fuera del repo; **no la subas nunca**). Guarda también su contraseña: sin ellas no podrás publicar versiones que los hubs instalados acepten.
-2. En GitHub → *Settings → Secrets and variables → Actions*, crea:
-   - `TAURI_SIGNING_PRIVATE_KEY`: el contenido del archivo `.key`
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: su contraseña
-
-Cada versión:
-
-1. Sube el número de versión en `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` y `package.json` (p. ej. `0.2.0`).
-2. Haz commit, y luego crea y sube la etiqueta:
-
-```powershell
-git tag v0.2.0
-git push origin main --tags
-```
-
-El flujo [release.yml](.github/workflows/release.yml) compila el instalador, lo firma y publica el Release con `latest.json`.
+El hub busca versiones nuevas en GitHub Releases al arrancar y cada 6 horas, te avisa con una notificación y se
+instala desde **Ajustes → Actualizaciones**. Solo instala versiones firmadas con la clave del proyecto. Lo que
+cambia en cada versión está en el [CHANGELOG](CHANGELOG.md); cómo publicar una, en
+[CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión).
 
 ## Atajos
 
@@ -169,19 +153,88 @@ El flujo [release.yml](.github/workflows/release.yml) compila el instalador, lo 
 
 Funcionan también con el foco dentro de una web abierta. En una terminal, `Ctrl W/K/L/F` son de la shell: usa `Ctrl Mayús W/K`; copiar y pegar con `Ctrl Mayús C/V` (o `Ctrl C` con texto seleccionado).
 
-## Desarrollo
+## Arquitectura
 
-- `src/` — interfaz React (páginas, pestañas, paleta de comandos).
-- `src-tauri/src/` — backend Rust: `db.rs` (SQLite y ajustes), `tabs.rs` (webviews), `health.rs` (estado),
-  `projects.rs` (Proyectos vía `hubctl`), `discovery/` (Tailscale, escaneo, Docker, catálogo de apps).
-- `src-tauri/server/` — scripts que se instalan en el servidor (`hubctl.sh`, `deploy.sh`).
+```mermaid
+flowchart LR
+    subgraph PC["PC con Windows: Homelab Hub"]
+        UI["Interfaz React<br/>(webview «ui»)"]
+        L["Buscador global<br/>(ventana «launcher»)"]
+        T["Pestañas web<br/>(un WebView2 por app)"]
+        R["Backend Rust<br/>comandos Tauri, bucles de salud,<br/>descubrimiento, Docker y actualizaciones,<br/>SQLite (hub.db)"]
+        W["Windows<br/>bandeja, notificaciones, Jump List,<br/>enlaces homelab://"]
+    end
+    subgraph S["Servidor Linux"]
+        H["hubctl.sh / deploy.sh"]
+        D["Docker, Caddy,<br/>timer systemd --user"]
+    end
+    Apps["Apps del homelab<br/>(HTTP/HTTPS)"]
 
-```powershell
-cd src-tauri; cargo test --lib
+    UI <-- "IPC (comandos y eventos)" --> R
+    L <-- "IPC" --> R
+    T -. "solo atajos vía hubkey://<br/>(sin IPC)" .-> R
+    R <--> W
+    R -- "SSH" --> H
+    R -- "SSH: docker ps / logs / stats" --> D
+    H --> D
+    R -- "sondeo de salud y escaneo" --> Apps
+    T -- "navegación normal" --> Apps
 ```
 
-Pruebas contra un servidor real (solo lectura, ignoradas por defecto):
+- **Interfaz** (`src/`): React + Zustand en el webview `ui`. Pide todo al backend con comandos Tauri y recibe
+  eventos (estado de las apps, progreso de despliegues, órdenes de la bandeja o de `homelab://`). El buscador
+  global es otra ventana (`launcher`) con la misma interfaz.
+- **Pestañas**: cada app abierta es un webview nativo hijo de la ventana principal, colocado sobre el hueco
+  que deja la interfaz. No tienen acceso al IPC: un script inyectado avisa de los atajos de teclado navegando
+  a `hubkey://<atajo>`, y el backend cancela esa navegación y ejecuta el atajo.
+- **Backend** (`src-tauri/src/`): Rust con Tauri 2. Guarda apps y ajustes en SQLite y lanza bucles en segundo
+  plano: salud de las apps, descubrimiento (Tailscale, escaneo de puertos, Docker), vigilancia de contenedores
+  y búsqueda de actualizaciones.
+- **Servidor**: todo pasa por `ssh` (el OpenSSH de Windows). Para Docker se ejecutan órdenes `docker`
+  directamente; para Proyectos, el hub instala y llama a `hubctl`, que gestiona `sites.conf`, Caddy y el timer
+  de systemd que lanza `deploy.sh` cada minuto.
 
-```powershell
-$env:HUB_TEST_TARGET="usuario@mi-servidor"; cargo test --lib projects::live -- --ignored --nocapture
-```
+Estructura del código, comandos de desarrollo y cómo colaborar: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Seguridad
+
+Decisiones que asume la app y por qué:
+
+- **Certificados autofirmados aceptados al sondear servicios.** El cliente HTTP con el que se comprueba el
+  estado de las apps y se descubren servicios usa `danger_accept_invalid_certs`: en un homelab lo normal son
+  los certificados autofirmados o el `tls internal` de Caddy. Afecta solo a esas comprobaciones (estado,
+  título e icono), no a las pestañas: WebView2 valida los certificados como un navegador normal.
+- **Primera clave SSH de confianza (TOFU).** Las conexiones usan `StrictHostKeyChecking=accept-new`: la
+  primera vez se acepta la clave del servidor sin preguntar y, si después cambia, la conexión falla. Si te
+  preocupa, conéctate una vez a mano con `ssh` y comprueba la huella antes de usar el hub.
+- **Sin contraseñas.** El hub no guarda credenciales: usa tu clave SSH con `BatchMode=yes` (nunca pide
+  contraseña). Tus ajustes y apps están en `%APPDATA%\com.homelab.hub\hub.db`.
+- **Sin CSP en la interfaz** (`"csp": null` en `tauri.conf.json`). La interfaz solo carga su propio código
+  empaquetado, pero una CSP estricta sería una defensa más; está pendiente.
+- **Las webs de las pestañas no tienen acceso al IPC de Tauri**, así que una app del homelab comprometida no
+  puede ejecutar órdenes en tu PC ni en el servidor a través del hub.
+- **Los enlaces `homelab://` no modifican nada**: solo abren cosas. Cualquier web podría lanzarlos, así que no
+  hay enlaces para reiniciar, parar o desplegar.
+- **Los proyectos ejecutan el código de sus repos en el servidor.** Desplegar un repo construye su Dockerfile
+  y lo arranca en tu servidor, y el timer redespliega cada commit nuevo: despliega solo repos en los que
+  confíes. Las claves de despliegue son de solo lectura y las variables de entorno se guardan con permisos `600`.
+- **Actualizaciones firmadas.** El actualizador solo instala paquetes firmados con la clave privada del
+  proyecto (la pública está en `tauri.conf.json`).
+
+## Hacer un fork
+
+Si vas a publicar tu propia versión, cambia en `src-tauri/tauri.conf.json`:
+
+- `plugins.updater.endpoints`: la URL del `latest.json` de **tus** Releases
+  (`https://github.com/<tú>/<repo>/releases/latest/download/latest.json`). Si no, tus instalaciones buscarán
+  actualizaciones en este repo.
+- `plugins.updater.pubkey`: la clave pública de **tu** clave de firma (cómo generarla, en
+  [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)). Con la de este repo, tus versiones no se instalarían.
+- Opcional: `identifier` (`com.homelab.hub`) y `productName`, para no compartir la carpeta de datos con esta
+  app si tienes las dos instaladas.
+
+Y cambia también los enlaces de los badges del principio de este README.
+
+## Licencia
+
+[MIT](LICENSE)

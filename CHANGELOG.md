@@ -1,0 +1,57 @@
+# Changelog
+
+Todos los cambios relevantes de Homelab Hub se anotan aquí.
+
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
+[versionado semántico](https://semver.org/lang/es/). Cada PR añade su línea en **Unreleased**; al publicar
+una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## [Unreleased]
+
+### Añadido
+
+- Ajuste propio *Avisar cuando termina un despliegue* (antes dependía del aviso de caídas).
+- Ajuste del intervalo de consulta de Docker (por defecto 60 s, mínimo 15 s).
+- Migraciones de la base de datos (`PRAGMA user_version`): las bases existentes se actualizan solas.
+- Pipeline de CI en cada PR: tipos y build del frontend, clippy y tests del backend, shellcheck de los scripts.
+- `npm run bump X.Y.Z` cambia la versión en todos los sitios de una vez.
+- `CONTRIBUTING.md`, este `CHANGELOG.md`, licencia MIT y secciones de arquitectura y seguridad en el README.
+
+### Cambiado
+
+- Un despliegue se marca como fallido por el código de salida de `deploy.sh`, no buscando textos en su
+  salida (ahora también detecta cuando el contenedor no arranca).
+- `hubctl` se resube al servidor cuando cambia su contenido (hash SHA-256), sin tener que subir un número.
+- **`deploy.sh` solo limpia las imágenes del hub** (`docker image prune --filter label=homelab-hub=1`);
+  antes borraba las imágenes huérfanas de todo el servidor.
+  ⚠️ `deploy.sh` no se sobrescribe en servidores ya preparados: para tener este cambio, copia
+  [`src-tauri/server/deploy.sh`](src-tauri/server/deploy.sh) a tu carpeta de despliegue o aplica a mano el
+  `--label homelab-hub=1` del `docker build` y el filtro del `prune`.
+- El diálogo de variables de entorno muestra la carpeta de despliegue configurada, no siempre `~/webserver`.
+- La versión se lee de `package.json` (`tauri.conf.json` apunta a él) y el User-Agent la incluye.
+- Refactor interno del backend: comandos en `commands/`, conexión SSH en `ssh.rs`, valores por defecto en
+  `defaults.rs`, tipo de error propio, ajustes en caché y mutex que no se envenenan (un fallo en un hilo ya
+  no cierra la app).
+
+### Corregido
+
+- El workflow de release ya no se puede lanzar a mano: solo publica etiquetas `vX.Y.Z`.
+- Ruta de la clave de firma mal escrita en el README.
+
+## [0.1.0] - 2026-12-01
+
+Primera versión.
+
+### Añadido
+
+- Pantalla de inicio con tarjetas por categoría, estado en vivo, favoritas y orden arrastrando.
+- Pestañas con webviews nativos (WebView2) para abrir las apps dentro del hub.
+- Alta automática de servicios desde Tailscale, escaneo de equipos y contenedores Docker por SSH.
+- Página de Docker: contenedores, acciones, logs y uso de CPU/RAM.
+- Proyectos: despliegue de repos de GitHub detrás de Caddy, con preparación del servidor (`hubctl`).
+- Buscador global (`Alt+Espacio`), terminal integrada, bandeja viva y notificaciones de Windows.
+- Integración con Windows: inicio con el sistema, Jump List, insignia en la barra de tareas y enlaces `homelab://`.
+- Actualizaciones automáticas firmadas desde GitHub Releases.
+
+[Unreleased]: https://github.com/luismariosanchez/project-007/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/luismariosanchez/project-007/releases/tag/v0.1.0
