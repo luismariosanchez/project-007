@@ -22,7 +22,7 @@ pub fn store(app: &AppHandle, list: Option<Vec<docker::Container>>) {
 
 /// Vuelve a leer los contenedores (p. ej. justo después de reiniciar uno).
 pub async fn refresh_now(app: &AppHandle) -> Result<Vec<docker::Container>, String> {
-    let target = crate::ssh_target(&app.state::<AppState>())?;
+    let target = crate::commands::ssh_target(&app.state::<AppState>())?;
     let list = docker::list(&target).await?;
     store(app, Some(list.clone()));
     Ok(list)
@@ -31,7 +31,7 @@ pub async fn refresh_now(app: &AppHandle) -> Result<Vec<docker::Container>, Stri
 /// Acción sobre un contenedor lanzada desde la bandeja o el buscador global (sin ventana a la vista):
 /// el resultado se cuenta con una notificación.
 pub async fn container_action(app: &AppHandle, name: &str, action: &str) -> Result<String, String> {
-    let target = crate::ssh_target(&app.state::<AppState>())?;
+    let target = crate::commands::ssh_target(&app.state::<AppState>())?;
     let r = docker::action(&target, name, action).await;
     let (done, verb) = match action {
         "restart" => ("reiniciado", "reiniciar"),

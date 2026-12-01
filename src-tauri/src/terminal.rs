@@ -56,7 +56,7 @@ pub fn term_open(
     rows: u16,
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
-    let target = crate::ssh_target(&state)?;
+    let target = crate::commands::ssh_target(&state)?;
     if !ssh::valid_target(&target) {
         return Err(ssh::INVALID_TARGET.into());
     }

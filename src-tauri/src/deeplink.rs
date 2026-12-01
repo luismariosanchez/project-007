@@ -20,6 +20,29 @@ use crate::{db, defaults::UI_LABEL, launcher, AppState};
 
 pub const SCHEME: &str = "homelab";
 
+/// Atiende los enlaces que llegan con el hub abierto y los que lo arrancaron.
+/// En el instalador se registra el esquema; en desarrollo, aquí.
+pub fn setup(app: &tauri::App) {
+    use tauri_plugin_deep_link::DeepLinkExt;
+
+    let dl = app.deep_link();
+    #[cfg(windows)]
+    if let Err(e) = dl.register_all() {
+        eprintln!("No se pudo registrar homelab://: {e}");
+    }
+    let h = app.handle().clone();
+    dl.on_open_url(move |ev| {
+        for u in ev.urls() {
+            handle(&h, &u);
+        }
+    });
+    if let Ok(Some(urls)) = dl.get_current() {
+        for u in urls {
+            handle(app.handle(), &u);
+        }
+    }
+}
+
 /// La interfaz aún no escucha: las órdenes esperan aquí hasta que llame a `ui_ready`.
 static UI_READY: AtomicBool = AtomicBool::new(false);
 static PENDING: Mutex<Vec<Value>> = Mutex::new(Vec::new());
