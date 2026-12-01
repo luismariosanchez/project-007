@@ -8,6 +8,8 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
 ### Añadido
 
 - **Cada app se abre en su propia ventana**, con una barra fina (atrás, adelante, recargar, volver al hub,
@@ -65,5 +67,6 @@ Primera versión.
 - Integración con Windows: inicio con el sistema, Jump List, insignia en la barra de tareas y enlaces `homelab://`.
 - Actualizaciones automáticas firmadas desde GitHub Releases.
 
-[Unreleased]: https://github.com/luismariosanchez/project-007/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/luismariosanchez/project-007/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/luismariosanchez/project-007/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/luismariosanchez/project-007/releases/tag/v0.1.0
