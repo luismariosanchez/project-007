@@ -82,9 +82,39 @@ function hueFor(text: string): number {
   return HUES[h % HUES.length];
 }
 
-export function AppIcon({ app, size = 36 }: { app: Pick<AppEntry, "name" | "iconData" | "iconKey" | "category">; size?: number }) {
-  // Cada app tiene su propio color (derivado del nombre) para distinguirlas dentro de una misma categoría.
+export function AppIcon({
+  app,
+  size = 36,
+  solid = false,
+}: {
+  app: Pick<AppEntry, "name" | "iconData" | "iconKey" | "category">;
+  size?: number;
+  /** Icono de lanzador: fondo de color lleno y letra blanca, esquinas tipo iOS. */
+  solid?: boolean;
+}) {
+  // Cada app tiene su propio color (derivado del nombre) para distinguirlas entre sí.
   const hue = hueFor(app.name);
+  if (solid) {
+    const box = {
+      width: size,
+      height: size,
+      borderRadius: size * 0.25,
+      boxShadow: "0 1px 2px #0000001f, inset 0 0 0 1px #0000000d",
+    };
+    if (app.iconData) {
+      return (
+        <div className="flex shrink-0 items-center justify-center bg-white" style={box}>
+          <img src={app.iconData} alt="" style={{ width: size * 0.66, height: size * 0.66 }} draggable={false} />
+        </div>
+      );
+    }
+    const I = app.iconKey ? ICONS[app.iconKey] : undefined;
+    return (
+      <div className="flex shrink-0 items-center justify-center font-bold text-white" style={{ ...box, background: `hsl(${hue} 62% 47%)` }}>
+        {I ? <I size={size * 0.5} stroke={1.9} /> : <span style={{ fontSize: size * 0.42 }}>{app.name.slice(0, 1).toUpperCase()}</span>}
+      </div>
+    );
+  }
   const radius = size >= 40 ? "rounded-xl" : "rounded-lg";
   const style = {
     width: size,

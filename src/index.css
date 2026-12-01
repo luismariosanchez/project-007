@@ -17,8 +17,8 @@
   --color-ok: var(--ok);
   --color-bad: var(--bad);
   --color-warn: var(--warn);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --shadow-card: var(--sh-card);
   --shadow-pop: var(--sh-pop);
   --animate-fade-in: fade-in 140ms ease-out;
@@ -40,24 +40,25 @@
 }
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f2f5fa, #14171d);
-  --panel: light-dark(#fafbfe, #1a1e25);
-  --card: light-dark(#ffffff, #20252e);
-  --elevated: light-dark(#ffffff, #292f39);
-  --hover: light-dark(#e9eef5, #2b323e);
-  --line: light-dark(#dce3ed, #333b48);
-  --line-strong: light-dark(#c6d0de, #465262);
-  --fg: light-dark(#111b2d, #f1f4fb);
-  --muted: light-dark(#45556e, #c0cad9);
-  --faint: light-dark(#56667c, #a0aec1);
-  --accent: light-dark(#075cca, #8abaff);
-  --accent-soft: light-dark(#dceaff, #233b5d);
-  --action: light-dark(#0862d5, #1766d7);
-  --ok: light-dark(#107343, #59d89a);
-  --bad: light-dark(#b62b3e, #ffa3ac);
-  --warn: light-dark(#925c04, #f1bd68);
-  --sh-card: 0 1px 2px light-dark(#18294308, #0b101426);
-  --sh-pop: 0 0 0 1px var(--line), 0 12px 32px -8px light-dark(#14243b33, #00000080);
+  --bg: light-dark(#ffffff, #1c1c1e);
+  --panel: light-dark(#f6f6f8, #161618);
+  --card: light-dark(#ffffff, #232326);
+  --elevated: light-dark(#ffffff, #2c2c2f);
+  --hover: light-dark(#f1f1f4, #2a2a2d);
+  --line: light-dark(#e4e4e9, #313135);
+  --line-strong: light-dark(#d6d6dc, #45454a);
+  --fg: light-dark(#1d1d1f, #f2f2f4);
+  --muted: light-dark(#6b6b70, #a0a0a8);
+  --faint: light-dark(#737378, #8e8e96);
+  --accent: light-dark(#0a66d9, #4c9dff);
+  --accent-soft: light-dark(#e7effb, #1d3150);
+  --action: light-dark(#0a66d9, #1f6fd6);
+  --ok: light-dark(#157f45, #4fd583);
+  --bad: light-dark(#d1263b, #ff6b75);
+  --warn: light-dark(#9a5200, #ffb340);
+  --seg-on: light-dark(#ffffff, #3a3a3f);
+  --sh-card: 0 1px 2px light-dark(#0000000a, #00000033);
+  --sh-pop: 0 0 0 1px var(--line), 0 12px 32px -8px light-dark(#14243b40, #00000080);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -75,7 +76,8 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -121,28 +123,28 @@ select:focus-visible {
 /* ---------- Controles ---------- */
 
 .field {
-  @apply h-9 w-full rounded-lg border border-line bg-card px-3 text-fg outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-line-strong focus:border-accent focus:ring-3 focus:ring-accent-soft;
+  @apply h-8 w-full rounded-lg border border-line bg-card px-3 text-fg outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-line-strong focus:border-accent focus:ring-3 focus:ring-accent-soft;
 }
 .btn {
-  @apply inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-[13px] font-medium text-fg transition-colors hover:bg-hover active:translate-y-px disabled:pointer-events-none disabled:opacity-45;
+  @apply inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-[11px] text-[13px] font-medium text-fg transition-colors hover:bg-hover active:translate-y-px disabled:pointer-events-none disabled:opacity-45;
 }
 .btn-primary {
-  @apply inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-action px-3 text-[13px] font-semibold text-white transition-[filter] hover:brightness-95 active:translate-y-px disabled:pointer-events-none disabled:opacity-45;
+  @apply inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-action px-[11px] text-[13px] font-medium text-white transition-[filter] hover:brightness-95 active:translate-y-px disabled:pointer-events-none disabled:opacity-45;
 }
 .icon-btn {
-  @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40;
+  @apply inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40;
 }
 
 /* Interruptor (checkbox con estilo) */
 .switch {
-  @apply relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors checked:bg-action;
+  @apply relative h-[23px] w-[38px] shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors checked:bg-[#30c25a];
 }
 .switch::after {
   content: "";
-  @apply absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform;
+  @apply absolute left-0.5 top-0.5 h-[19px] w-[19px] rounded-full bg-white shadow transition-transform;
 }
 .switch:checked::after {
-  transform: translateX(16px);
+  transform: translateX(15px);
 }
 
 /* ---------- Superficies y texto ---------- */
@@ -163,14 +165,21 @@ select:focus-visible {
   @apply rounded border border-line-strong bg-hover px-1.5 py-px font-sans text-[11px] text-muted;
 }
 .page-title {
-  @apply font-display text-[42px] leading-[1.1] font-bold tracking-[-0.035em];
+  @apply font-display text-[22px] leading-tight font-[650] tracking-[-0.024em];
 }
 .section-title {
-  @apply flex items-center gap-2.5 font-display text-[21px] font-bold tracking-[-0.02em] text-fg;
+  @apply flex items-center gap-1.5 text-[13px] font-semibold text-muted;
 }
-/* Botones grandes de cabecera */
-.btn-lg {
-  @apply h-11 gap-2 rounded-xl px-4 text-[15px];
+/* Selector segmentado (secciones de la barra superior, filtros, tema). */
+.segmented {
+  @apply inline-flex shrink-0 gap-0.5 rounded-[10px] bg-hover p-[3px];
+}
+.segmented > button {
+  @apply flex h-7 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-muted transition-colors hover:text-fg;
+}
+.segmented > button[aria-pressed="true"],
+.segmented > button[aria-current="page"] {
+  @apply bg-(--seg-on) text-fg shadow-[0_1px_2px_#0000002a];
 }
 .dot {
   @apply inline-block h-2 w-2 shrink-0 rounded-full;
@@ -181,7 +190,7 @@ select:focus-visible {
 
 /* Buscador global: ventana sin bordes del tamaño del contenido. */
 .launcher body {
-  background: var(--elevated);
+  background: transparent;
 }
 .launcher #root {
   height: auto;
@@ -193,4 +202,18 @@ select:focus-visible {
 }
 .xterm-viewport {
   background-color: transparent !important;
+}
+
+/* Barra de la ventana propia de una app: el webview es transparente para que, con el menú
+   abierto (barra estirada sobre la ventana), se siga viendo la web por debajo. */
+.appbar body {
+  background: transparent;
+}
+
+/* Segmentado pequeño (Ajustes y filtros): esquinas 8 / 6 px; el de la barra superior es 10 / 8. */
+.segmented.segmented-sm {
+  @apply rounded-lg p-[2px];
+}
+.segmented.segmented-sm > button {
+  @apply h-[26px] rounded-md text-[12.5px];
 }

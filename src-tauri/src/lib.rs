@@ -1,3 +1,4 @@
+mod appwin;
 mod commands;
 mod db;
 mod defaults;
@@ -57,7 +58,7 @@ impl AppState {
 
 }
 
-fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_window("main") {
         let _ = w.show();
         let _ = w.unminimize();

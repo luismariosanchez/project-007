@@ -1,18 +1,55 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   IconBrandDocker,
+  IconChevronDown,
+  IconChevronRight,
   IconExternalLink,
-  IconFileText,
-  IconPlayerPlay,
-  IconPlayerStop,
+  IconPlayerPlayFilled,
+  IconRotate,
+  IconSquare,
+  IconTerminal,
   IconRefresh,
-  IconRotateClockwise,
-  IconTerminal2,
 } from "@tabler/icons-react";
-import { api, errorText, type Container } from "../lib/api";
+import { api, errorText, type AppEntry, type Container, type Stats } from "../lib/api";
+import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
 import { LogsDialog } from "../components/LogsDialog";
-import { EmptyState, PageHeader } from "../components/PageHeader";
+import { EmptyState } from "../components/PageHeader";
+import { TopBarActions } from "../components/TopBar";
+
+type Filter = "all" | "on" | "off";
+
+const UNITS: [RegExp, string][] = [
+  [/^less than a second$/i, "un momento"],
+  [/^about a minute$/i, "1 min"],
+  [/^about an hour$/i, "1 hora"],
+  [/^(\d+) seconds?$/i, "$1 s"],
+  [/^(\d+) minutes?$/i, "$1 min"],
+  [/^(\d+) hours?$/i, "$1 h"],
+  [/^(\d+) days?$/i, "$1 días"],
+  [/^(\d+) weeks?$/i, "$1 semanas"],
+  [/^(\d+) months?$/i, "$1 meses"],
+  [/^(\d+) years?$/i, "$1 años"],
+];
+
+function spanish(span: string): string {
+  const s = span.trim();
+  for (const [re, out] of UNITS) if (re.test(s)) return s.replace(re, out);
+  return s;
+}
+
+/** "Up 6 days (healthy)" → "Encendido hace 6 días"; "Exited (1) 3 hours ago" → "Se apagó por un error hace 3 h". 137 y 143 son paradas normales (docker stop). */
+function describe(c: Container): string {
+  const up = c.status.match(/^Up (.+?)(?: \(.*\))?$/i);
+  if (up) return `Encendido hace ${spanish(up[1])}`;
+  const ex = c.status.match(/^Exited \((\d+)\) (.+) ago$/i);
+  if (ex) return ["0", "137", "143"].includes(ex[1]) ? `Apagado hace ${spanish(ex[2])}` : `Se apagó por un error hace ${spanish(ex[2])}`;
+  if (/^Created/i.test(c.status)) return "Creado, sin encender";
+  if (/^Restarting/i.test(c.status)) return "Reiniciándose…";
+  return c.status;
+}
+
+const percent = (v: string | undefined) => Math.min(100, Math.max(0, parseFloat(v ?? "") || 0));
 
 export function Docker() {
   const apps = useHub((s) => s.apps);
@@ -26,6 +63,8 @@ export function Docker() {
   const [busy, setBusy] = useState<string | null>(null);
   const [logsFor, setLogsFor] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,12 +87,12 @@ export function Docker() {
   }, [load]);
 
   const action = async (c: Container, a: "restart" | "start" | "stop") => {
-    const verbs = { restart: "reiniciar", start: "iniciar", stop: "parar" };
+    const verbs = { restart: "reiniciar", start: "encender", stop: "apagar" };
     if (a !== "start" && !confirm(`¿Seguro que quieres ${verbs[a]} ${c.name}?`)) return;
     setBusy(c.name);
     try {
       await api.dockerAction(c.name, a);
-      toast(`${c.name}: hecho`);
+      toast(a === "start" ? `${c.name} encendido` : a === "stop" ? `${c.name} apagado` : `${c.name} reiniciado`);
       await load();
     } catch (e) {
       toast(errorText(e), "error");
@@ -66,90 +105,262 @@ export function Docker() {
     return (
       <EmptyState
         icon={<IconBrandDocker size={28} stroke={1.75} />}
-        title="Conecta tu servidor Docker"
+        title="Conecta tu servidor"
         actions={
           <button className="btn-primary" onClick={() => setView("settings")}>
             Ir a Ajustes
           </button>
         }
       >
-        El hub se conecta por SSH (a través de Tailscale) y ejecuta <code className="kbd">docker ps</code>. Indica el destino SSH, p. ej.{" "}
-        <code className="kbd">usuario@mi-servidor</code>, en Ajustes.
+        Indica en Ajustes a qué servidor conectarte para ver y controlar sus contenedores.
       </EmptyState>
     );
   }
 
-  const running = list?.filter((c) => c.state === "running").length ?? 0;
+  const running = (list ?? []).filter((c) => c.state === "running");
+  const stopped = (list ?? []).filter((c) => c.state !== "running");
+  const appFor = (c: Container) => apps.find((a) => a.container === c.name);
+
+  const rows = (items: Container[]) =>
+    items.map((c) => (
+      <ContainerRow
+        key={c.id}
+        c={c}
+        app={appFor(c)}
+        open={expanded === c.name}
+        busy={busy === c.name}
+        onToggle={() => setExpanded(expanded === c.name ? null : c.name)}
+        onAction={(a) => action(c, a)}
+        onOpenApp={(a) => openApp(a)}
+        onTerminal={() => openTerminal(c.name)}
+        onLogs={() => setLogsFor(c.name)}
+      />
+    ));
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5 px-8 py-7">
-      <PageHeader title="Contenedores" subtitle={list ? `${running} en marcha de ${list.length}` : "Cargando…"}>
-        <button className="btn" onClick={() => openTerminal()} title="Abrir una terminal SSH en el servidor">
-          <IconTerminal2 size={15} />
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-8 py-6">
+      <TopBarActions>
+        <button className="btn" onClick={() => openTerminal()} title="Abrir una terminal en el servidor">
+          <IconTerminal size={14} stroke={2} />
           Terminal del servidor
         </button>
-        <button className="btn" onClick={load} disabled={loading}>
-          <IconRefresh size={15} className={loading ? "animate-spin" : ""} />
-          Actualizar
+        <button className="icon-btn" onClick={load} disabled={loading} aria-label="Actualizar" title="Actualizar">
+          <IconRefresh size={16} className={loading ? "animate-spin" : ""} />
         </button>
-      </PageHeader>
-      {error && <p className="alert-bad">{error}</p>}
-      {list && (
-        <div className="list">
-          {list.map((c) => {
-            const app = apps.find((a) => a.container === c.name);
-            const on = c.state === "running";
-            return (
-              <div key={c.id} className="flex items-center gap-3 list-row">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${on ? "bg-ok" : "bg-faint"}`} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">{c.name}</div>
-                  <div className="truncate text-[12px] text-faint" title={c.image}>
-                    {c.image} · {c.status}
-                  </div>
-                </div>
-                <div className="hidden gap-1 md:flex">
-                  {c.ports.slice(0, 4).map((p) => (
-                    <span key={p} className="rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">
-                      :{p}
-                    </span>
-                  ))}
-                </div>
-                <div className="flex items-center">
-                  {app && (
-                    <button className="icon-btn" title="Abrir" aria-label="Abrir" onClick={() => openApp(app)}>
-                      <IconExternalLink size={16} />
-                    </button>
-                  )}
-                  {on && (
-                    <button className="icon-btn" title="Terminal dentro del contenedor" aria-label="Terminal" onClick={() => openTerminal(c.name)}>
-                      <IconTerminal2 size={16} />
-                    </button>
-                  )}
-                  <button className="icon-btn" title="Logs" aria-label="Logs" onClick={() => setLogsFor(c.name)}>
-                    <IconFileText size={16} />
-                  </button>
-                  {on ? (
-                    <>
-                      <button className="icon-btn" title="Reiniciar" aria-label="Reiniciar" disabled={busy === c.name} onClick={() => action(c, "restart")}>
-                        <IconRotateClockwise size={16} />
-                      </button>
-                      <button className="icon-btn" title="Parar" aria-label="Parar" disabled={busy === c.name} onClick={() => action(c, "stop")}>
-                        <IconPlayerStop size={16} />
-                      </button>
-                    </>
-                  ) : (
-                    <button className="icon-btn" title="Iniciar" aria-label="Iniciar" disabled={busy === c.name} onClick={() => action(c, "start")}>
-                      <IconPlayerPlay size={16} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+      </TopBarActions>
+
+      <header className="flex flex-wrap items-end gap-4">
+        <div className="min-w-[240px] flex-1">
+          <h1 className="page-title">Contenedores</h1>
+          <p className="mt-1 text-muted">
+            {list ? `${running.length} funcionando · ${stopped.length} ${stopped.length === 1 ? "apagado" : "apagados"}` : "Cargando…"}
+          </p>
         </div>
+        <div className="segmented segmented-sm" role="group" aria-label="Filtrar">
+          {(
+            [
+              ["all", "Todos"],
+              ["on", "Funcionando"],
+              ["off", "Apagados"],
+            ] as const
+          ).map(([v, label]) => (
+            <button key={v} aria-pressed={filter === v} onClick={() => setFilter(v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {error && <p className="alert-bad">{error}</p>}
+
+      {list && filter !== "on" && stopped.length > 0 && (
+        <section>
+          <h2 className="section-title mb-2 ml-1">Apagados</h2>
+          <div className="divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-card shadow-card">{rows(stopped)}</div>
+        </section>
       )}
+      {list && filter !== "off" && running.length > 0 && (
+        <section>
+          <h2 className="section-title mb-2 ml-1">Funcionando</h2>
+          <div className="divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-card shadow-card">{rows(running)}</div>
+        </section>
+      )}
+      {list && list.length === 0 && <p className="py-10 text-center text-muted">No hay contenedores en el servidor.</p>}
+
       {logsFor && <LogsDialog name={logsFor} onClose={() => setLogsFor(null)} />}
+    </div>
+  );
+}
+
+function ContainerRow({
+  c,
+  app,
+  open,
+  busy,
+  onToggle,
+  onAction,
+  onOpenApp,
+  onTerminal,
+  onLogs,
+}: {
+  c: Container;
+  app: AppEntry | undefined;
+  open: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onAction: (a: "restart" | "start" | "stop") => void;
+  onOpenApp: (a: AppEntry) => void;
+  onTerminal: () => void;
+  onLogs: () => void;
+}) {
+  const on = c.state === "running";
+  const desc = describe(c);
+  const crashed = !on && desc.startsWith("Se apagó por un error");
+  const detailId = `container-${c.id}`;
+
+  return (
+    <div>
+      <div className="flex min-h-14 items-center gap-3 pr-3.5">
+        <button
+          className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-3.5 text-left transition-colors"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={detailId}
+        >
+          <span className={on ? "" : "opacity-45 grayscale"}>
+            <AppIcon app={app ?? { name: c.name, iconData: null, iconKey: null, category: "" }} size={34} solid />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13.5px] font-semibold">{c.name}</span>
+            <span className={`block truncate text-[12px] ${crashed ? "text-bad" : "text-muted"}`}>{desc}</span>
+          </span>
+          {open ? (
+            <IconChevronDown size={15} className="shrink-0 text-faint" aria-hidden="true" />
+          ) : (
+            <IconChevronRight size={15} className="shrink-0 text-faint" aria-hidden="true" />
+          )}
+        </button>
+        {!on && (
+          <button className="btn" onClick={() => onAction("start")} disabled={busy}>
+            <IconPlayerPlayFilled size={12} />
+            Encender
+          </button>
+        )}
+      </div>
+      {open && (
+        <ContainerDetail id={detailId} c={c} app={app} busy={busy} onAction={onAction} onOpenApp={onOpenApp} onTerminal={onTerminal} onLogs={onLogs} />
+      )}
+    </div>
+  );
+}
+
+function ContainerDetail({
+  id,
+  c,
+  app,
+  busy,
+  onAction,
+  onOpenApp,
+  onTerminal,
+  onLogs,
+}: {
+  id: string;
+  c: Container;
+  app: AppEntry | undefined;
+  busy: boolean;
+  onAction: (a: "restart" | "start" | "stop") => void;
+  onOpenApp: (a: AppEntry) => void;
+  onTerminal: () => void;
+  onLogs: () => void;
+}) {
+  const on = c.state === "running";
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [tail, setTail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (on) api.dockerStats(c.name).then(setStats).catch(() => setStats(null));
+    api.dockerLogs(c.name)
+      .then((t) => setTail(t.trim().split("\n").slice(-4).join("\n")))
+      .catch((e) => setTail(errorText(e)));
+  }, [c.name, on]);
+
+  return (
+    <div id={id} className="flex flex-col gap-4 bg-panel pb-4 pl-[62px] pr-4 pt-1">
+      <div className="flex flex-wrap gap-1.5">
+        {app && (
+          <button className="btn-primary" onClick={() => onOpenApp(app)}>
+            <IconExternalLink size={14} />
+            Abrir app
+          </button>
+        )}
+        {on && (
+          <button className="btn" onClick={onTerminal}>
+            <IconTerminal size={14} stroke={2} />
+            Terminal
+          </button>
+        )}
+        {on && (
+          <button className="btn" onClick={() => onAction("restart")} disabled={busy}>
+            <IconRotate size={14} stroke={2} />
+            Reiniciar
+          </button>
+        )}
+        {on ? (
+          <button className="btn text-bad!" onClick={() => onAction("stop")} disabled={busy}>
+            <IconSquare size={13} stroke={2} />
+            Apagar
+          </button>
+        ) : (
+          <button className="btn-primary" onClick={() => onAction("start")} disabled={busy}>
+            <IconPlayerPlayFilled size={12} />
+            Encender
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
+        {on && <Meter label="CPU" value={stats?.cpu ?? "…"} pct={percent(stats?.cpu)} />}
+        {on && <Meter label="Memoria" value={stats?.mem.replace(/iB/g, "B") ?? "…"} pct={percent(stats?.memPerc)} />}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12px] text-muted">Puertos</span>
+          {c.ports.length > 0 ? (
+            c.ports.map((p) => (
+              <span key={p} className="rounded-full bg-hover px-2 py-0.5 text-[11.5px] tabular-nums">
+                {p}
+              </span>
+            ))
+          ) : (
+            <span className="text-[12px] text-faint">Ninguno publicado</span>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-1.5 flex items-center">
+          <span className="text-[12px] font-semibold text-muted">Últimos registros</span>
+          <button className="ml-auto rounded-md px-1.5 py-0.5 text-[12px] font-medium text-accent hover:bg-hover" onClick={onLogs}>
+            Ver todos
+          </button>
+        </div>
+        <pre className="select-text overflow-x-auto whitespace-pre-wrap break-all rounded-[10px] border border-line bg-card px-3 py-2.5 font-mono text-[11.5px] leading-relaxed text-muted">
+          {tail ?? "Cargando…"}
+        </pre>
+      </div>
+      <p className="text-[12px] text-faint">Imagen: {c.image}</p>
+    </div>
+  );
+}
+
+function Meter({ label, value, pct }: { label: string; value: string; pct: number }) {
+  return (
+    <div>
+      <div className="mb-1.5 flex text-[12px]">
+        <span className="text-muted">{label}</span>
+        <span className="ml-auto tabular-nums">{value}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-line" role="meter" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+      </div>
     </div>
   );
 }

@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
+import { TopBarActions } from "./TopBar";
 
-/** Cabecera común de las páginas: título, subtítulo y acciones a la derecha. */
+/** Cabecera común de las páginas: título y subtítulo; las acciones van a la barra superior. */
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-center gap-x-5 gap-y-3">
-      <div className="min-w-0 flex-1">
-        <h1 className="page-title">{title}</h1>
-        {subtitle && <div className="mt-1.5 text-[15px] text-muted">{subtitle}</div>}
-      </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    <header className="min-w-0">
+      <h1 className="page-title">{title}</h1>
+      {subtitle && <div className="mt-1 text-muted">{subtitle}</div>}
+      {children && <TopBarActions>{children}</TopBarActions>}
     </header>
   );
 }

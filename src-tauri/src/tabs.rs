@@ -16,8 +16,8 @@ const TAB_PREFIX: &str = "tab-";
 /// Esquema falso con el que las webs avisan al hub de un atajo de teclado: el script inyectado
 /// navega a `hubkey://<atajo>` y `on_navigation` cancela esa navegación. Así las webs no
 /// necesitan acceso al IPC de Tauri (que les daría poder sobre el servidor).
-const KEY_SCHEME: &str = "hubkey";
-const KEYS_JS: &str = r#"(() => {
+pub(crate) const KEY_SCHEME: &str = "hubkey";
+pub(crate) const KEYS_JS: &str = r#"(() => {
   if (window.top !== window || window.__hubKeys) return;
   window.__hubKeys = true;
   window.addEventListener('keydown', (e) => {
@@ -37,7 +37,7 @@ const KEYS_JS: &str = r#"(() => {
 })();"#;
 
 /// Lleva el foco del teclado a la interfaz del hub (fuera del hilo del webview que lo pide).
-fn focus_ui(app: &AppHandle) {
+pub(crate) fn focus_ui(app: &AppHandle) {
     let h = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Some(ui) = h.get_webview(UI_LABEL) {
