@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api, errorText, type AppEntry, type Container, type HubCmd } from "../lib/api";
+import { defaults } from "../lib/defaults";
 import type { PaletteActions } from "../lib/commands";
 import { PaletteBody } from "./CommandPalette";
 
 /** Pide algo a la ventana principal y la trae al frente. */
 async function toMain(cmd: HubCmd) {
   await api.showMain();
-  await emitTo("ui", "hub-cmd", cmd);
+  await emitTo(defaults().uiLabel, "hub-cmd", cmd);
 }
 
 /**

@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { IconBrandGithub, IconExternalLink, IconLock, IconRefresh, IconWorld } from "@tabler/icons-react";
 import { api, errorText, type ProjectsStatus, type RepoInfo } from "../lib/api";
+import { defaults } from "../lib/defaults";
 import { useHub } from "../lib/store";
 import { Modal } from "./Modal";
 import { DeployLog, DeployStatus } from "./DeployLogDialog";
 
 type Step = "link" | "config" | "run";
 type Kind = "container" | "static";
-
-const NAME_RE = /^[a-z0-9][a-z0-9_]{0,40}$/;
 
 export function NewProjectDialog({ status, onClose, onChanged }: { status: ProjectsStatus; onClose: () => void; onChanged: () => void }) {
   const toast = useHub((s) => s.toast);
@@ -70,7 +69,7 @@ export function NewProjectDialog({ status, onClose, onChanged }: { status: Proje
   };
 
   const validate = (): string | null => {
-    if (!NAME_RE.test(name)) return "El nombre solo puede tener minúsculas, números y _";
+    if (!new RegExp(defaults().projectNameRe).test(name)) return "El nombre solo puede tener minúsculas, números y _";
     if (status.projects.some((p) => p.name === name)) return `Ya existe un proyecto llamado ${name}`;
     if (!/^[A-Za-z0-9._/-]+$/.test(branch)) return "Rama no válida";
     if (kind === "container") {

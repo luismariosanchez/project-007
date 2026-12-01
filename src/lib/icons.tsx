@@ -28,6 +28,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 import type { AppEntry } from "./api";
+import { defaults } from "./defaults";
 
 const ICONS: Record<string, Icon> = {
   movie: IconMovie,
@@ -58,8 +59,8 @@ const ICONS: Record<string, Icon> = {
   brain: IconBrain,
 };
 
-/** Orden por defecto de categorías en la pantalla de inicio. */
-export const CATEGORY_ORDER = [
+/** Orden de categorías en la pantalla de inicio; la categoría por defecto va la última. */
+const CATEGORY_ORDER = [
   "Multimedia",
   "Descargas",
   "Nube y archivos",
@@ -69,8 +70,9 @@ export const CATEGORY_ORDER = [
   "Red y seguridad",
   "Desarrollo",
   "IA",
-  "Otros",
 ];
+
+export const categoryOrder = () => [...CATEGORY_ORDER, defaults().category];
 
 const HUES = [210, 265, 330, 25, 45, 150, 180, 290, 0, 120];
 
