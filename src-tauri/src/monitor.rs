@@ -10,14 +10,14 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
-use crate::{db, defaults, discovery::docker, notify, tray, AppState};
+use crate::{defaults, discovery::docker, notify, tray, AppState};
 use crate::error::Result;
 
 static EXIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Exited \((\d+)\)").unwrap());
 
 /// Guarda la última lista de contenedores y refresca la bandeja.
 pub fn store(app: &AppHandle, list: Option<Vec<docker::Container>>) {
-    *app.state::<AppState>().containers.lock().unwrap() = list;
+    *app.state::<AppState>().containers.lock() = list;
     tray::refresh(app);
 }
 
@@ -56,11 +56,7 @@ pub async fn docker_loop(app: AppHandle) {
     let mut prev: HashMap<String, String> = HashMap::new();
     let mut restarting: HashSet<String> = HashSet::new();
     loop {
-        let settings = {
-            let st = app.state::<AppState>();
-            let c = st.db.lock().unwrap();
-            db::load_settings(&c)
-        };
+        let settings = app.state::<AppState>().settings();
         if settings.ssh_target.trim().is_empty() {
             store(&app, None);
             prev.clear();

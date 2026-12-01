@@ -16,7 +16,7 @@ pub async fn run_discovery(app: AppHandle) -> Result<Report> {
 
 #[tauri::command]
 pub fn get_last_report(state: State<AppState>) -> Option<Report> {
-    state.last_report.lock().unwrap().clone()
+    state.last_report.lock().clone()
 }
 
 #[tauri::command]

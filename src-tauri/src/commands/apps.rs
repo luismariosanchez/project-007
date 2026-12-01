@@ -14,7 +14,7 @@ use crate::{
 
 #[tauri::command]
 pub fn list_apps(state: State<AppState>) -> Result<Vec<AppEntry>> {
-    db::list(&state.db.lock().unwrap()).map_err(Error::from)
+    db::list(&state.db.lock()).map_err(Error::from)
 }
 
 #[tauri::command]
@@ -48,7 +48,7 @@ pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: Ne
     if new_app.name.trim().is_empty() {
         new_app.name = new_app.host.clone().unwrap_or_else(|| "App".into());
     }
-    let id = db::insert(&state.db.lock().unwrap(), &new_app)?;
+    let id = db::insert(&state.db.lock(), &new_app)?;
     let _ = app.emit("apps-changed", ());
     let h = app.clone();
     tauri::async_runtime::spawn(async move { health::check_all(&h).await });
@@ -57,43 +57,43 @@ pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: Ne
 
 #[tauri::command]
 pub fn update_app(app: AppHandle, state: State<AppState>, id: i64, patch: AppPatch) -> Result<()> {
-    db::update(&state.db.lock().unwrap(), id, &patch)?;
+    db::update(&state.db.lock(), id, &patch)?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
 pub fn delete_app(app: AppHandle, state: State<AppState>, id: i64) -> Result<()> {
-    db::delete(&state.db.lock().unwrap(), id)?;
+    db::delete(&state.db.lock(), id)?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
 pub fn reorder_apps(state: State<AppState>, ids: Vec<i64>) -> Result<()> {
-    db::reorder(&mut state.db.lock().unwrap(), &ids)
+    db::reorder(&mut state.db.lock(), &ids)
 }
 
 #[tauri::command]
 pub fn mark_seen(app: AppHandle, state: State<AppState>) -> Result<()> {
-    db::mark_seen(&state.db.lock().unwrap())?;
+    db::mark_seen(&state.db.lock())?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
 pub fn list_ignored(state: State<AppState>) -> Result<Vec<Ignored>> {
-    db::ignored_list(&state.db.lock().unwrap()).map_err(Error::from)
+    db::ignored_list(&state.db.lock()).map_err(Error::from)
 }
 
 #[tauri::command]
 pub fn unignore(state: State<AppState>, origin: String) -> Result<()> {
-    db::unignore(&state.db.lock().unwrap(), &origin)
+    db::unignore(&state.db.lock(), &origin)
 }
 
 #[tauri::command]
 pub fn get_status(state: State<AppState>) -> HashMap<i64, AppStatus> {
-    state.status.lock().unwrap().clone()
+    state.status.lock().clone()
 }
 
 #[tauri::command]

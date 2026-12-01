@@ -47,7 +47,7 @@ async fn probe(client: &reqwest::Client, url: &str) -> AppStatus {
 pub async fn check_all(app: &AppHandle) {
     let apps = {
         let st = app.state::<AppState>();
-        let c = st.db.lock().unwrap();
+        let c = st.db.lock();
         db::list(&c).unwrap_or_default()
     };
     let client = util::http_client(defaults::HEALTH_HTTP_TIMEOUT_SEC);
@@ -59,7 +59,7 @@ pub async fn check_all(app: &AppHandle) {
     let map: HashMap<i64, AppStatus> = results.into_iter().collect();
     {
         let st = app.state::<AppState>();
-        *st.status.lock().unwrap() = map.clone();
+        *st.status.lock() = map.clone();
     }
     let _ = app.emit("status", &map);
     alert_changes(app, &apps, &map);
@@ -68,10 +68,10 @@ pub async fn check_all(app: &AppHandle) {
 
 fn alert_changes(app: &AppHandle, apps: &[db::AppEntry], map: &HashMap<i64, AppStatus>) {
     let st = app.state::<AppState>();
-    let enabled = db::load_settings(&st.db.lock().unwrap()).notify_down;
+    let enabled = st.settings().notify_down;
     let (mut down, mut back) = (vec![], vec![]);
     {
-        let mut m = st.health_mem.lock().unwrap();
+        let mut m = st.health_mem.lock();
         for a in apps {
             let Some(s) = map.get(&a.id) else { continue };
             if s.online {
@@ -123,11 +123,7 @@ fn alert_changes(app: &AppHandle, apps: &[db::AppEntry], map: &HashMap<i64, AppS
 pub async fn health_loop(app: AppHandle) {
     loop {
         check_all(&app).await;
-        let secs = {
-            let st = app.state::<AppState>();
-            let c = st.db.lock().unwrap();
-            db::load_settings(&c).health_interval_sec.max(defaults::HEALTH_INTERVAL_SEC_MIN)
-        };
+        let secs = app.state::<AppState>().settings().health_interval_sec.max(defaults::HEALTH_INTERVAL_SEC_MIN);
         tokio::time::sleep(Duration::from_secs(secs)).await;
     }
 }

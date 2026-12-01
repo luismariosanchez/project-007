@@ -7,11 +7,9 @@ use serde::Serialize;
 use std::{
     collections::HashMap,
     io::{Read, Write},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
-    },
+    sync::atomic::{AtomicU64, Ordering},
 };
+use parking_lot::Mutex;
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 use crate::{discovery::docker, ssh, AppState};
@@ -89,7 +87,7 @@ pub fn term_open(
     let killer = child.clone_killer();
     let gen = GEN.fetch_add(1, Ordering::SeqCst);
 
-    if let Some(old) = terms.0.lock().unwrap().insert(
+    if let Some(old) = terms.0.lock().insert(
         id.clone(),
         Session { gen, writer, master: pair.master, killer },
     ) {
@@ -118,7 +116,7 @@ pub fn term_open(
     std::thread::spawn(move || {
         let code = child.wait().ok().map(|s| s.exit_code());
         let terms = app.state::<Terms>();
-        let mut map = terms.0.lock().unwrap();
+        let mut map = terms.0.lock();
         if map.get(&id).is_some_and(|s| s.gen == gen) {
             map.remove(&id);
         }
@@ -130,7 +128,7 @@ pub fn term_open(
 
 #[tauri::command]
 pub fn term_write(terms: State<Terms>, id: String, data: String) -> Result<()> {
-    let mut map = terms.0.lock().unwrap();
+    let mut map = terms.0.lock();
     let s = map.get_mut(&id).ok_or("La terminal está cerrada")?;
     s.writer.write_all(data.as_bytes())?;
     s.writer.flush().map_err(Error::from)
@@ -138,7 +136,7 @@ pub fn term_write(terms: State<Terms>, id: String, data: String) -> Result<()> {
 
 #[tauri::command]
 pub fn term_resize(terms: State<Terms>, id: String, cols: u16, rows: u16) -> Result<()> {
-    if let Some(s) = terms.0.lock().unwrap().get(&id) {
+    if let Some(s) = terms.0.lock().get(&id) {
         s.master.resize(size(cols, rows)).map_err(|e| Error::Other(e.to_string()))?;
     }
     Ok(())
@@ -146,7 +144,7 @@ pub fn term_resize(terms: State<Terms>, id: String, cols: u16, rows: u16) -> Res
 
 #[tauri::command]
 pub fn term_close(terms: State<Terms>, id: String) {
-    if let Some(mut s) = terms.0.lock().unwrap().remove(&id) {
+    if let Some(mut s) = terms.0.lock().remove(&id) {
         let _ = s.killer.kill();
     }
 }

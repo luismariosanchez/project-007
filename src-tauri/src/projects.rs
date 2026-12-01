@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
-    sync::{LazyLock, Mutex},
+    sync::LazyLock,
 };
+use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -121,12 +122,12 @@ async fn upload(srv: &Srv) -> Result<()> {
 
 /// Instala o actualiza hubctl en el servidor si su versión no coincide.
 async fn ensure(srv: &Srv) -> Result<()> {
-    if INSTALLED.lock().unwrap().contains(&srv.key()) {
+    if INSTALLED.lock().contains(&srv.key()) {
         return Ok(());
     }
     let _guard = ENSURE_LOCK.lock().await;
     // Otra llamada pudo instalarlo mientras esperábamos.
-    if INSTALLED.lock().unwrap().contains(&srv.key()) {
+    if INSTALLED.lock().contains(&srv.key()) {
         return Ok(());
     }
     let d = &srv.dir;
@@ -144,7 +145,7 @@ async fn ensure(srv: &Srv) -> Result<()> {
     if remote.trim() != *SCRIPT_HASH {
         upload(srv).await?;
     }
-    INSTALLED.lock().unwrap().insert(srv.key());
+    INSTALLED.lock().insert(srv.key());
     Ok(())
 }
 
@@ -173,7 +174,7 @@ pub async fn init(srv: &Srv, ts: &str, ip: &str) -> Result<String> {
         return Err(Error::validation("Host no válido"));
     }
     upload(srv).await?;
-    INSTALLED.lock().unwrap().remove(&srv.key());
+    INSTALLED.lock().remove(&srv.key());
     let cmd = format!("{} init {} {} 2>&1", srv.hubctl(), quote(ts), quote(ip));
     ssh::ssh_input(&srv.target, &cmd, Some(deploy_script().as_bytes()))
         .await
@@ -225,7 +226,7 @@ pub struct Status {
 
 pub fn parse_status(out: &str) -> Status {
     let mut s = Status::default();
-    let deploying = DEPLOYING.lock().unwrap().clone();
+    let deploying = DEPLOYING.lock().clone();
     for line in out.lines() {
         let f: Vec<&str> = line.split('\t').map(str::trim).collect();
         match f.first().copied() {
@@ -529,13 +530,13 @@ fn taskbar_progress(app: &AppHandle, busy: bool) {
 /// Lanza `deploy.sh <nombre>` y retransmite su salida en eventos `project-log`.
 pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
     valid_name(name)?;
-    if !DEPLOYING.lock().unwrap().insert(name.to_string()) {
+    if !DEPLOYING.lock().insert(name.to_string()) {
         return Err("Ya hay un despliegue de este proyecto en marcha".into());
     }
     taskbar_progress(app, true);
     let result = deploy_inner(app, srv, name).await;
-    DEPLOYING.lock().unwrap().remove(name);
-    taskbar_progress(app, !DEPLOYING.lock().unwrap().is_empty());
+    DEPLOYING.lock().remove(name);
+    taskbar_progress(app, !DEPLOYING.lock().is_empty());
     let ok = matches!(result, Ok(true));
     let _ = app.emit("project-done", json!({ "name": name, "ok": ok }));
     // Si estás en otra cosa, que te enteres igual.
@@ -544,7 +545,7 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
         .and_then(|w| Some(w.is_visible().ok()? && w.is_focused().ok()?))
         .unwrap_or(false);
     // Un despliegue no es una caída: tiene su propio ajuste, no `notify_down`.
-    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_deploy;
+    let enabled = app.state::<crate::AppState>().settings().notify_deploy;
     if !focused && enabled {
         let (title, body) = if ok {
             (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())

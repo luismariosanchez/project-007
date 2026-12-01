@@ -17,26 +17,44 @@ mod updater;
 mod util;
 mod winshell;
 
+use parking_lot::{Mutex, RwLock};
 use std::{
     collections::HashMap,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
-    },
+    sync::atomic::{AtomicBool, Ordering},
 };
 use tauri::{App, AppHandle, Manager, WindowEvent};
 
 use commands::desktop;
+use db::Settings;
 use discovery::{docker, Report};
 
+// parking_lot: sus mutex no se envenenan, así que un pánico en un hilo no tumba la app
+// (el perfil release usa `panic = "abort"`).
 pub struct AppState {
     pub db: Mutex<rusqlite::Connection>,
+    /// Copia en memoria de los ajustes: se leen en cada vuelta de los bucles y en cada comando.
+    settings: RwLock<Settings>,
     pub status: Mutex<HashMap<i64, health::AppStatus>>,
     pub last_report: Mutex<Option<Report>>,
     pub discovering: AtomicBool,
     pub health_mem: Mutex<health::Memory>,
     /// Última lista de contenedores leída (None = sin SSH o aún sin leer).
     pub containers: Mutex<Option<Vec<docker::Container>>>,
+}
+
+impl AppState {
+    /// Los ajustes actuales (copia).
+    pub fn settings(&self) -> Settings {
+        self.settings.read().clone()
+    }
+
+    /// Guarda los ajustes en la base de datos y actualiza la copia en memoria.
+    pub fn save_settings(&self, s: Settings) -> error::Result<()> {
+        db::save_settings(&self.db.lock(), &s)?;
+        *self.settings.write() = s;
+        Ok(())
+    }
+
 }
 
 fn show_main(app: &AppHandle) {
@@ -59,7 +77,7 @@ fn setup_main_window(app: &App) {
             api.prevent_close();
             let _ = win.hide();
             if !HIDE_TIP_SHOWN.swap(true, Ordering::SeqCst) {
-                let hk = db::load_settings(&h.state::<AppState>().db.lock().unwrap()).global_hotkey;
+                let hk = h.state::<AppState>().settings().global_hotkey;
                 let body = if hk.trim().is_empty() {
                     "Sigue vigilando tus servicios. Para salir, usa «Salir» en el icono de la bandeja.".to_string()
                 } else {
@@ -106,6 +124,7 @@ pub fn run() {
             let settings = db::load_settings(&conn);
             app.manage(AppState {
                 db: Mutex::new(conn),
+                settings: RwLock::new(settings.clone()),
                 status: Mutex::new(HashMap::new()),
                 last_report: Mutex::new(None),
                 discovering: AtomicBool::new(false),

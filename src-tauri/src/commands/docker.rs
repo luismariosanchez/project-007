@@ -14,7 +14,7 @@ pub async fn docker_list(app: AppHandle) -> Result<Vec<docker::Container>> {
 /// Última lista conocida sin conectar por SSH (para la paleta y el buscador).
 #[tauri::command]
 pub fn docker_cached(state: State<AppState>) -> Option<Vec<docker::Container>> {
-    state.containers.lock().unwrap().clone()
+    state.containers.lock().clone()
 }
 
 /// `notify`: contar el resultado con una notificación (cuando la ventana no está a la vista).

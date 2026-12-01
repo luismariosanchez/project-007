@@ -9,10 +9,8 @@
 //! A propósito no hay acciones que cambien nada (reiniciar, parar…): cualquier web podría lanzarlas.
 
 use serde_json::{json, Value};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
@@ -53,7 +51,7 @@ pub fn send_cmd(app: &AppHandle, cmd: Value) {
     if UI_READY.load(Ordering::SeqCst) {
         let _ = app.emit_to(UI_LABEL, "hub-cmd", cmd);
     } else {
-        PENDING.lock().unwrap().push(cmd);
+        PENDING.lock().push(cmd);
     }
 }
 
@@ -61,7 +59,7 @@ pub fn send_cmd(app: &AppHandle, cmd: Value) {
 #[tauri::command]
 pub fn ui_ready() -> Vec<Value> {
     UI_READY.store(true, Ordering::SeqCst);
-    std::mem::take(&mut *PENDING.lock().unwrap())
+    std::mem::take(&mut *PENDING.lock())
 }
 
 fn decode(s: &str) -> String {
@@ -82,7 +80,7 @@ pub fn handle(app: &AppHandle, url: &Url) {
         "open" => {
             let apps = {
                 let st = app.state::<AppState>();
-                let c = st.db.lock().unwrap();
+                let c = st.db.lock();
                 db::list(&c).unwrap_or_default()
             };
             let wanted = arg.to_lowercase();

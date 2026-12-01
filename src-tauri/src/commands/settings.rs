@@ -10,16 +10,17 @@ use crate::{
 
 #[tauri::command]
 pub fn get_settings(state: State<AppState>) -> Settings {
-    db::load_settings(&state.db.lock().unwrap())
+    state.settings()
 }
 
 /// Devuelve un aviso (no un error) si el atajo global no se pudo registrar: lo demás se guarda igual.
 #[tauri::command]
 pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> Result<Option<String>> {
     validate_settings(&mut settings)?;
-    db::save_settings(&state.db.lock().unwrap(), &settings)?;
+    let hotkey = settings.global_hotkey.clone();
+    state.save_settings(settings)?;
     tray::refresh(&app);
-    Ok(launcher::apply_hotkey(&app, &settings.global_hotkey).err())
+    Ok(launcher::apply_hotkey(&app, &hotkey).err())
 }
 
 fn validate_settings(s: &mut Settings) -> Result<()> {
@@ -42,7 +43,7 @@ fn validate_settings(s: &mut Settings) -> Result<()> {
 
 #[tauri::command]
 pub fn export_config(state: State<AppState>) -> Result<String> {
-    let cfg = db::export_config(&state.db.lock().unwrap())?;
+    let cfg = db::export_config(&state.db.lock(), state.settings())?;
     serde_json::to_string_pretty(&cfg).map_err(Error::from)
 }
 
@@ -52,7 +53,11 @@ pub fn import_config(app: AppHandle, state: State<AppState>, json: String, with_
     let mut cfg: db::ConfigExport =
         serde_json::from_str(&json).map_err(|e| format!("El archivo no es una configuración válida: {e}"))?;
     validate_settings(&mut cfg.settings)?;
-    let n = db::import_config(&state.db.lock().unwrap(), &cfg, with_settings)?;
+    // Primero los ajustes (base de datos y caché) y luego las apps, como antes.
+    if with_settings {
+        state.save_settings(cfg.settings.clone())?;
+    }
+    let n = db::import_config(&state.db.lock(), &cfg)?;
     let _ = app.emit("apps-changed", ());
     Ok(n)
 }

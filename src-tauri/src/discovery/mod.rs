@@ -258,11 +258,7 @@ fn scan_candidate(t: &scanner::Target, port: u16, w: enrich::WebInfo) -> Candida
 }
 
 async fn run_inner(app: &AppHandle) -> Report {
-    let settings = {
-        let st = app.state::<AppState>();
-        let c = st.db.lock().unwrap();
-        db::load_settings(&c)
-    };
+    let settings = app.state::<AppState>().settings();
     let mut r = Report { started_at: util::now(), ..Default::default() };
     let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
 
@@ -365,14 +361,14 @@ async fn run_inner(app: &AppHandle) -> Report {
         }
         let (existing, ignored) = {
             let st = app.state::<AppState>();
-            let conn = st.db.lock().unwrap();
+            let conn = st.db.lock();
             (db::find_by_origin(&conn, &origin), db::is_ignored(&conn, &origin))
         };
         let state = if let Some(e) = existing {
             if let (Some(cn), Some(img)) = (&c.app.container, &c.app.image) {
                 if e.container.as_deref() != Some(cn.as_str()) {
                     let st = app.state::<AppState>();
-                    let conn = st.db.lock().unwrap();
+                    let conn = st.db.lock();
                     db::set_container(&conn, e.id, cn, img);
                 }
             }
@@ -384,7 +380,7 @@ async fn run_inner(app: &AppHandle) -> Report {
             if settings.auto_add {
                 c.app.is_new = true;
                 let st = app.state::<AppState>();
-                let conn = st.db.lock().unwrap();
+                let conn = st.db.lock();
                 match db::insert(&conn, &c.app) {
                     Ok(_) => {
                         added_names.push(c.app.name.clone());
@@ -446,7 +442,7 @@ pub async fn run(app: &AppHandle) -> Result<Report> {
     {
         let st = app.state::<AppState>();
         st.discovering.store(false, Ordering::SeqCst);
-        *st.last_report.lock().unwrap() = Some(report.clone());
+        *st.last_report.lock() = Some(report.clone());
     }
     let _ = app.emit("discovery-done", &report);
     if report.added > 0 {
@@ -460,11 +456,7 @@ pub async fn discovery_loop(app: AppHandle) {
     tokio::time::sleep(defaults::STARTUP_DELAY).await;
     loop {
         let _ = run(&app).await;
-        let mins = {
-            let st = app.state::<AppState>();
-            let c = st.db.lock().unwrap();
-            db::load_settings(&c).discovery_interval_min.max(defaults::DISCOVERY_INTERVAL_MIN_MIN)
-        };
+        let mins = app.state::<AppState>().settings().discovery_interval_min.max(defaults::DISCOVERY_INTERVAL_MIN_MIN);
         tokio::time::sleep(Duration::from_secs(mins * 60)).await;
     }
 }

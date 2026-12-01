@@ -337,11 +337,11 @@ pub struct ConfigExport {
     pub apps: Vec<NewApp>,
 }
 
-pub fn export_config(c: &Connection) -> Result<ConfigExport> {
+pub fn export_config(c: &Connection, settings: Settings) -> Result<ConfigExport> {
     let apps = list(c)?;
     Ok(ConfigExport {
         version: 1,
-        settings: load_settings(c),
+        settings,
         apps: apps
             .into_iter()
             .map(|a| NewApp {
@@ -361,11 +361,9 @@ pub fn export_config(c: &Connection) -> Result<ConfigExport> {
     })
 }
 
-/// Importa ajustes y añade las apps cuyo origen aún no exista. Devuelve cuántas apps se añadieron.
-pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) -> Result<usize> {
-    if with_settings {
-        save_settings(c, &cfg.settings)?;
-    }
+/// Añade las apps cuyo origen aún no exista (los ajustes los guarda `AppState::save_settings`).
+/// Devuelve cuántas apps se añadieron.
+pub fn import_config(c: &Connection, cfg: &ConfigExport) -> Result<usize> {
     let mut added = 0;
     for a in &cfg.apps {
         let Some(origin) = origin_key(&a.url) else { continue };

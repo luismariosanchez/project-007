@@ -8,7 +8,7 @@ pub mod projects;
 pub mod settings;
 
 use crate::{
-    db::{self, Settings},
+    db::Settings,
     projects::Srv,
     AppState,
 };
@@ -88,11 +88,11 @@ fn target_of(s: &Settings) -> Result<String> {
 
 /// Destino SSH de los ajustes, o un error que pide configurarlo.
 pub(crate) fn ssh_target(state: &AppState) -> Result<String> {
-    target_of(&db::load_settings(&state.db.lock().unwrap()))
+    target_of(&state.settings())
 }
 
 /// Servidor + carpeta de despliegue de proyectos según los ajustes.
 pub(crate) fn srv(state: &AppState) -> Result<Srv> {
-    let s = db::load_settings(&state.db.lock().unwrap());
+    let s = state.settings();
     Ok(Srv { target: target_of(&s)?, dir: s.projects_dir.trim().to_string() })
 }
