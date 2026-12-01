@@ -120,6 +120,8 @@ interface State {
   setOpenWindows: (ids: number[]) => void;
   openApp: (a: AppEntry) => void;
   openUrl: (url: string, title?: string) => void;
+  /** Abre en una pestaña del hub, sea cual sea el modo de apertura. */
+  openTab: (url: string, title: string, appId?: number) => void;
   activate: (id: string) => void;
   closeTab: (id: string) => void;
   updateTab: (id: string, patch: Partial<Tab>) => void;
@@ -191,13 +193,7 @@ export const useHub = create<State>((set, get) => ({
       api.appWindowOpen(a.id, a.url, a.name).catch((e) => get().toast(errorText(e), "error"));
       return;
     }
-    const existing = get().tabs.find((t) => t.appId === a.id);
-    if (existing) return set({ active: existing.id });
-    const id = `tab-${++tabCounter}`;
-    set((s) => ({
-      tabs: [...s.tabs, { id, appId: a.id, title: a.name, url: a.url, currentUrl: a.url }],
-      active: id,
-    }));
+    get().openTab(a.url, a.name, a.id);
   },
   openUrl: (url, title) => {
     const match = get().apps.find((a) => a.url === url);
@@ -206,9 +202,14 @@ export const useHub = create<State>((set, get) => ({
       api.appWindowOpen(null, url, title ?? hostOf(url)).catch((e) => get().toast(errorText(e), "error"));
       return;
     }
+    get().openTab(url, title ?? url);
+  },
+  openTab: (url, title, appId) => {
+    const existing = appId !== undefined ? get().tabs.find((t) => t.appId === appId) : undefined;
+    if (existing) return set({ active: existing.id });
     const id = `tab-${++tabCounter}`;
     set((s) => ({
-      tabs: [...s.tabs, { id, title: title ?? url, url, currentUrl: url }],
+      tabs: [...s.tabs, { id, appId, title, url, currentUrl: url }],
       active: id,
     }));
   },
@@ -257,6 +258,9 @@ export const useHub = create<State>((set, get) => ({
       }
       case "openUrl":
         return st.openUrl(cmd.url);
+      case "openTab":
+        // Desde la ventana propia de una app: pasarla a una pestaña del hub.
+        return st.openTab(cmd.url, cmd.title, cmd.appId ?? undefined);
       case "view":
         return st.setView(cmd.view);
       case "terminal":

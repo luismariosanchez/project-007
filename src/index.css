@@ -203,3 +203,9 @@ select:focus-visible {
 .xterm-viewport {
   background-color: transparent !important;
 }
+
+/* Barra de la ventana propia de una app: el webview es transparente para que, con el menú
+   abierto (barra estirada sobre la ventana), se siga viendo la web por debajo. */
+.appbar body {
+  background: transparent;
+}

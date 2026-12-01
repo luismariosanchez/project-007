@@ -8,7 +8,7 @@
 //! el plugin de estado de ventanas recuerda el tamaño y la posición de cada una.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicU32, Ordering},
         LazyLock,
@@ -52,14 +52,19 @@ fn key_from(label: &str, prefix: &str) -> Result<String> {
         .ok_or_else(|| Error::validation("Ventana no válida"))
 }
 
+/// Ventanas cuya barra está desplegada (menú abierto): la barra, transparente, tapa toda la
+/// ventana para que el menú pueda salir por encima de la web.
+static EXPANDED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
 /// Coloca la barra arriba y la web debajo ocupando el resto de la ventana.
 fn layout(app: &AppHandle, window: &Window, key: &str) {
     let Ok(size) = window.inner_size() else { return };
     let Ok(scale) = window.scale_factor() else { return };
     let size = size.to_logical::<f64>(scale);
     if let Some(bar) = app.get_webview(&format!("{BAR_PREFIX}{key}")) {
+        let h = if EXPANDED.lock().contains(key) { size.height } else { BAR_H };
         let _ = bar.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = bar.set_size(LogicalSize::new(size.width, BAR_H));
+        let _ = bar.set_size(LogicalSize::new(size.width, h));
     }
     if let Some(web) = app.get_webview(&format!("{WEB_PREFIX}{key}")) {
         let _ = web.set_position(LogicalPosition::new(0.0, BAR_H));
@@ -96,12 +101,6 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     let bar_label = format!("{BAR_PREFIX}{key}");
     let web_label = format!("{WEB_PREFIX}{key}");
-
-    window.add_child(
-        WebviewBuilder::new(&bar_label, WebviewUrl::default()),
-        LogicalPosition::new(0.0, 0.0),
-        LogicalSize::new(size.width, BAR_H),
-    )?;
 
     let (nav_app, nav_bar, nav_win) = (app.clone(), bar_label.clone(), win_label.clone());
     let (load_app, load_bar) = (app.clone(), bar_label.clone());
@@ -153,6 +152,13 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
         LogicalPosition::new(0.0, BAR_H),
         LogicalSize::new(size.width, (size.height - BAR_H).max(1.0)),
     )?;
+    // La barra se añade después para quedar por encima de la web: así, transparente y
+    // estirada, su menú puede salir por encima de la página.
+    window.add_child(
+        WebviewBuilder::new(&bar_label, WebviewUrl::default()).transparent(true),
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(size.width, BAR_H),
+    )?;
     let _ = web.set_focus();
 
     let (ev_app, ev_win, ev_key) = (app.clone(), window.clone(), key.clone());
@@ -160,6 +166,7 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => layout(&ev_app, &ev_win, &ev_key),
         WindowEvent::Destroyed => {
             WINDOWS.lock().remove(&ev_key);
+            EXPANDED.lock().remove(&ev_key);
             let _ = ev_app.emit_to(UI_LABEL, "appwin-closed", json!({ "appId": app_id }));
         }
         _ => {}
@@ -185,6 +192,26 @@ pub fn app_window_info(label: String) -> Result<WinInfo> {
 #[tauri::command]
 pub fn app_window_list() -> Vec<i64> {
     WINDOWS.lock().values().filter_map(|w| w.app_id).collect()
+}
+
+/// Despliega la barra sobre toda la ventana (menú abierto) o la devuelve a sus 40 px.
+#[tauri::command]
+pub async fn app_bar_expand(app: AppHandle, label: String, expanded: bool) -> Result<()> {
+    let key = key_from(&label, BAR_PREFIX)?;
+    let window = app
+        .get_window(&format!("{WIN_PREFIX}{key}"))
+        .ok_or_else(|| Error::Other("Ventana cerrada".into()))?;
+    if expanded {
+        EXPANDED.lock().insert(key.clone());
+    } else {
+        EXPANDED.lock().remove(&key);
+        // Al cerrar el menú, el teclado vuelve a la web.
+        if let Some(web) = app.get_webview(&format!("{WEB_PREFIX}{key}")) {
+            let _ = web.set_focus();
+        }
+    }
+    layout(&app, &window, &key);
+    Ok(())
 }
 
 /// Zoom de la web de la ventana (1.0 = 100 %).

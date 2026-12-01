@@ -58,6 +58,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::appwin::app_window_info,
         crate::appwin::app_window_list,
         crate::appwin::app_window_zoom,
+        crate::appwin::app_bar_expand,
         crate::tabs::tab_open,
         crate::tabs::tab_set_bounds,
         crate::tabs::tab_hide_all,

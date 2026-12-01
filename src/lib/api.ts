@@ -80,6 +80,7 @@ export interface AppWindowInfo {
 export type HubCmd =
   | { type: "openApp"; id: number }
   | { type: "openUrl"; url: string }
+  | { type: "openTab"; url: string; title: string; appId: number | null }
   | { type: "view"; view: "home" | "projects" | "discovery" | "docker" | "settings" }
   | { type: "terminal"; container?: string }
   | { type: "palette" };
@@ -239,6 +240,7 @@ export const api = {
   appWindowInfo: (label: string) => invoke<AppWindowInfo>("app_window_info", { label }),
   appWindowList: () => invoke<number[]>("app_window_list"),
   appWindowZoom: (label: string, scale: number) => invoke<void>("app_window_zoom", { label, scale }),
+  appBarExpand: (label: string, expanded: boolean) => invoke<void>("app_bar_expand", { label, expanded }),
   tabOpen: (label: string, url: string, bounds: Bounds) => invoke<void>("tab_open", { label, url, bounds }),
   tabSetBounds: (label: string, bounds: Bounds) => invoke<void>("tab_set_bounds", { label, bounds }),
   tabHideAll: () => invoke<void>("tab_hide_all"),
