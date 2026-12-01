@@ -17,8 +17,8 @@
   --color-ok: var(--ok);
   --color-bad: var(--bad);
   --color-warn: var(--warn);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --shadow-card: var(--sh-card);
   --shadow-pop: var(--sh-pop);
   --animate-fade-in: fade-in 140ms ease-out;
@@ -165,7 +165,7 @@ select:focus-visible {
   @apply rounded border border-line-strong bg-hover px-1.5 py-px font-sans text-[11px] text-muted;
 }
 .page-title {
-  @apply font-display text-[22px] leading-tight font-semibold tracking-[-0.024em];
+  @apply font-display text-[22px] leading-tight font-[650] tracking-[-0.024em];
 }
 .section-title {
   @apply flex items-center gap-1.5 text-[13px] font-semibold text-muted;

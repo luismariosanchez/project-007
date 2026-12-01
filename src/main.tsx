@@ -7,6 +7,7 @@ import { AppBar } from "./components/AppBar";
 import { loadDefaults } from "./lib/defaults";
 import { useHub } from "./lib/store";
 import { applyTheme } from "./lib/theme";
+import "@fontsource-variable/inter";
 import "./index.css";
 
 applyTheme(useHub.getState().theme);
