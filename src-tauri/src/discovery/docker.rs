@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::{collections::HashMap, sync::LazyLock};
 
 use crate::ssh::ssh;
+use crate::error::{Error, Result};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -89,7 +90,7 @@ fn parse_containers(out: &str) -> Vec<Container> {
     list
 }
 
-pub async fn list(target: &str) -> Result<Vec<Container>, String> {
+pub async fn list(target: &str) -> Result<Vec<Container>> {
     let out = ssh(target, "docker ps -a --no-trunc --format '{{json .}}'").await?;
     Ok(parse_containers(&out))
 }
@@ -178,7 +179,7 @@ pub struct ServerInfo {
     pub proxy_routes: Vec<ProxyRoute>,
 }
 
-pub async fn server_info(target: &str) -> Result<ServerInfo, String> {
+pub async fn server_info(target: &str) -> Result<ServerInfo> {
     let out = ssh(
         target,
         "hostname; echo '@@SS'; (ss -Htln 2>/dev/null || true); \
@@ -268,20 +269,20 @@ servidor.tailnet.ts.net:8445 {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\tr
     }
 }
 
-pub async fn action(target: &str, name: &str, action: &str) -> Result<String, String> {
+pub async fn action(target: &str, name: &str, action: &str) -> Result<String> {
     if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
+        return Err(Error::validation("Nombre de contenedor no válido"));
     }
     let cmd = match action {
         "restart" | "start" | "stop" => format!("docker {action} {name}"),
-        _ => return Err("Acción no válida".into()),
+        _ => return Err(Error::validation("Acción no válida")),
     };
     ssh(target, &cmd).await
 }
 
-pub async fn logs(target: &str, name: &str, tail: u32) -> Result<String, String> {
+pub async fn logs(target: &str, name: &str, tail: u32) -> Result<String> {
     if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
+        return Err(Error::validation("Nombre de contenedor no válido"));
     }
     ssh(target, &format!("docker logs --tail {} {name} 2>&1", tail.min(2000))).await
 }
@@ -296,9 +297,9 @@ pub struct Stats {
     pub status: String,
 }
 
-pub async fn stats(target: &str, name: &str) -> Result<Stats, String> {
+pub async fn stats(target: &str, name: &str) -> Result<Stats> {
     if !valid_name(name) {
-        return Err("Nombre de contenedor no válido".into());
+        return Err(Error::validation("Nombre de contenedor no válido"));
     }
     let out = ssh(
         target,

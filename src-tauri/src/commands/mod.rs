@@ -13,7 +13,7 @@ use crate::{
     AppState,
 };
 
-type Res<T> = Result<T, String>;
+use crate::error::Result;
 
 /// Todos los comandos que puede invocar la interfaz.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -77,7 +77,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
     ]
 }
 
-fn target_of(s: &Settings) -> Res<String> {
+fn target_of(s: &Settings) -> Result<String> {
     let t = s.ssh_target.trim().to_string();
     if t.is_empty() {
         Err("Configura el acceso SSH al servidor en Ajustes".into())
@@ -87,12 +87,12 @@ fn target_of(s: &Settings) -> Res<String> {
 }
 
 /// Destino SSH de los ajustes, o un error que pide configurarlo.
-pub(crate) fn ssh_target(state: &AppState) -> Res<String> {
+pub(crate) fn ssh_target(state: &AppState) -> Result<String> {
     target_of(&db::load_settings(&state.db.lock().unwrap()))
 }
 
 /// Servidor + carpeta de despliegue de proyectos según los ajustes.
-pub(crate) fn srv(state: &AppState) -> Res<Srv> {
+pub(crate) fn srv(state: &AppState) -> Result<Srv> {
     let s = db::load_settings(&state.db.lock().unwrap());
     Ok(Srv { target: target_of(&s)?, dir: s.projects_dir.trim().to_string() })
 }

@@ -3,14 +3,14 @@
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
 
-use super::Res;
+use crate::error::Result;
 use crate::{
     discovery::{self, tailscale, Report},
     AppState,
 };
 
 #[tauri::command]
-pub async fn run_discovery(app: AppHandle) -> Res<Report> {
+pub async fn run_discovery(app: AppHandle) -> Result<Report> {
     discovery::run(&app).await
 }
 
@@ -25,6 +25,6 @@ pub fn is_discovering(state: State<AppState>) -> bool {
 }
 
 #[tauri::command]
-pub async fn tailscale_devices() -> Res<Vec<tailscale::Device>> {
+pub async fn tailscale_devices() -> Result<Vec<tailscale::Device>> {
     tailscale::devices().await
 }

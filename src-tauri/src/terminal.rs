@@ -15,6 +15,7 @@ use std::{
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 use crate::{discovery::docker, ssh, AppState};
+use crate::error::{Error, Result};
 
 #[derive(Serialize, Clone)]
 #[serde(tag = "t", rename_all = "camelCase")]
@@ -55,10 +56,10 @@ pub fn term_open(
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
-) -> Result<(), String> {
+) -> Result<()> {
     let target = crate::commands::ssh_target(&state)?;
     if !ssh::valid_target(&target) {
-        return Err(ssh::INVALID_TARGET.into());
+        return Err(Error::validation(ssh::INVALID_TARGET));
     }
     let mut cmd = CommandBuilder::new("ssh");
     cmd.arg("-t");
@@ -66,7 +67,7 @@ pub fn term_open(
     cmd.arg(&target);
     if let Some(c) = container.as_deref().filter(|c| !c.is_empty()) {
         if !docker::valid_name(c) {
-            return Err("Nombre de contenedor no válido".into());
+            return Err(Error::validation("Nombre de contenedor no válido"));
         }
         cmd.arg(format!(
             "docker exec -it {c} sh -c \"command -v bash >/dev/null 2>&1 && exec bash || exec sh\""
@@ -76,14 +77,15 @@ pub fn term_open(
 
     let pair = native_pty_system()
         .openpty(size(cols, rows))
-        .map_err(|e| format!("No se pudo crear la terminal: {e}"))?;
+        .map_err(|e| Error::Other(format!("No se pudo crear la terminal: {e}")))?;
     let mut child = pair
         .slave
         .spawn_command(cmd)
-        .map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;
+        .map_err(|e| Error::Ssh(format!("No se pudo ejecutar ssh: {e}")))?;
     drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    // portable_pty devuelve anyhow::Error, que no tiene variante propia.
+    let mut reader = pair.master.try_clone_reader().map_err(|e| Error::Other(e.to_string()))?;
+    let writer = pair.master.take_writer().map_err(|e| Error::Other(e.to_string()))?;
     let killer = child.clone_killer();
     let gen = GEN.fetch_add(1, Ordering::SeqCst);
 
@@ -127,17 +129,17 @@ pub fn term_open(
 }
 
 #[tauri::command]
-pub fn term_write(terms: State<Terms>, id: String, data: String) -> Result<(), String> {
+pub fn term_write(terms: State<Terms>, id: String, data: String) -> Result<()> {
     let mut map = terms.0.lock().unwrap();
     let s = map.get_mut(&id).ok_or("La terminal está cerrada")?;
-    s.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-    s.writer.flush().map_err(|e| e.to_string())
+    s.writer.write_all(data.as_bytes())?;
+    s.writer.flush().map_err(Error::from)
 }
 
 #[tauri::command]
-pub fn term_resize(terms: State<Terms>, id: String, cols: u16, rows: u16) -> Result<(), String> {
+pub fn term_resize(terms: State<Terms>, id: String, cols: u16, rows: u16) -> Result<()> {
     if let Some(s) = terms.0.lock().unwrap().get(&id) {
-        s.master.resize(size(cols, rows)).map_err(|e| e.to_string())?;
+        s.master.resize(size(cols, rows)).map_err(|e| Error::Other(e.to_string()))?;
     }
     Ok(())
 }

@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::{defaults, notify};
+use crate::error::{Error, Result};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -17,17 +18,16 @@ pub struct UpdateInfo {
     pub date: Option<String>,
 }
 
-async fn find(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    app.updater()
-        .map_err(|e| e.to_string())?
+async fn find(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>> {
+    app.updater()?
         .check()
         .await
-        .map_err(|e| format!("No se pudo buscar actualizaciones: {e}"))
+        .map_err(|e| Error::Other(format!("No se pudo buscar actualizaciones: {e}")))
 }
 
 /// Hay versión nueva? (None = estás al día).
 #[tauri::command]
-pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>> {
     Ok(find(&app).await?.map(|u| UpdateInfo {
         current: u.current_version.clone(),
         version: u.version.clone(),
@@ -38,7 +38,7 @@ pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
 
 /// Descarga, verifica la firma, instala y reinicia. Emite `update-progress` {done, total}.
 #[tauri::command]
-pub async fn update_install(app: AppHandle) -> Result<(), String> {
+pub async fn update_install(app: AppHandle) -> Result<()> {
     let update = find(&app).await?.ok_or("Ya tienes la última versión")?;
     let mut done = 0usize;
     let h = app.clone();

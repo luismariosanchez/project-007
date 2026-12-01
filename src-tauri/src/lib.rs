@@ -3,6 +3,7 @@ mod db;
 mod defaults;
 mod deeplink;
 mod discovery;
+mod error;
 mod health;
 mod launcher;
 mod monitor;

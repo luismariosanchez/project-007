@@ -11,6 +11,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 use crate::{db, defaults, discovery::docker, notify, tray, AppState};
+use crate::error::Result;
 
 static EXIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Exited \((\d+)\)").unwrap());
 
@@ -21,7 +22,7 @@ pub fn store(app: &AppHandle, list: Option<Vec<docker::Container>>) {
 }
 
 /// Vuelve a leer los contenedores (p. ej. justo después de reiniciar uno).
-pub async fn refresh_now(app: &AppHandle) -> Result<Vec<docker::Container>, String> {
+pub async fn refresh_now(app: &AppHandle) -> Result<Vec<docker::Container>> {
     let target = crate::commands::ssh_target(&app.state::<AppState>())?;
     let list = docker::list(&target).await?;
     store(app, Some(list.clone()));
@@ -30,7 +31,7 @@ pub async fn refresh_now(app: &AppHandle) -> Result<Vec<docker::Container>, Stri
 
 /// Acción sobre un contenedor lanzada desde la bandeja o el buscador global (sin ventana a la vista):
 /// el resultado se cuenta con una notificación.
-pub async fn container_action(app: &AppHandle, name: &str, action: &str) -> Result<String, String> {
+pub async fn container_action(app: &AppHandle, name: &str, action: &str) -> Result<String> {
     let target = crate::commands::ssh_target(&app.state::<AppState>())?;
     let r = docker::action(&target, name, action).await;
     let (done, verb) = match action {
@@ -41,7 +42,7 @@ pub async fn container_action(app: &AppHandle, name: &str, action: &str) -> Resu
     let view = Some(json!({ "type": "view", "view": "docker" }));
     match &r {
         Ok(_) => notify::send(app, format!("{name} {done}"), "Contenedor de Docker", view),
-        Err(e) => notify::send(app, format!("No se pudo {verb} {name}"), e.clone(), view),
+        Err(e) => notify::send(app, format!("No se pudo {verb} {name}"), e.to_string(), view),
     }
     let h = app.clone();
     tauri::async_runtime::spawn(async move {

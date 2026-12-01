@@ -143,8 +143,8 @@ mod imp {
         c.cast()
     }
 
-    pub fn jump_list(tasks: &[JumpItem], favorites: &[JumpItem]) -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    pub fn jump_list(tasks: &[JumpItem], favorites: &[JumpItem]) -> crate::error::Result<()> {
+        let exe = std::env::current_exe()?;
         let exe = HSTRING::from(exe.as_os_str());
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -168,7 +168,8 @@ mod imp {
                 list.CommitList()
             })();
             CoUninitialize();
-            r.map_err(|e| e.to_string())
+            // windows::core::Error no tiene variante propia: solo se registra en el log.
+            r.map_err(|e| crate::error::Error::Other(e.to_string()))
         }
     }
 }

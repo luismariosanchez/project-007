@@ -18,6 +18,7 @@ use crate::{
     AppState,
 };
 use tailscale::Device;
+use crate::error::Result;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -420,7 +421,7 @@ async fn run_inner(app: &AppHandle) -> Report {
 }
 
 /// Ejecuta un descubrimiento completo (si no hay otro en marcha).
-pub async fn run(app: &AppHandle) -> Result<Report, String> {
+pub async fn run(app: &AppHandle) -> Result<Report> {
     {
         let st = app.state::<AppState>();
         if st.discovering.swap(true, Ordering::SeqCst) {

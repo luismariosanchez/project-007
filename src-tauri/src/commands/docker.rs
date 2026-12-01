@@ -2,11 +2,12 @@
 
 use tauri::{AppHandle, State};
 
-use super::{ssh_target, Res};
+use super::ssh_target;
+use crate::error::Result;
 use crate::{discovery::docker, monitor, AppState};
 
 #[tauri::command]
-pub async fn docker_list(app: AppHandle) -> Res<Vec<docker::Container>> {
+pub async fn docker_list(app: AppHandle) -> Result<Vec<docker::Container>> {
     monitor::refresh_now(&app).await
 }
 
@@ -24,7 +25,7 @@ pub async fn docker_action(
     name: String,
     action: String,
     notify: Option<bool>,
-) -> Res<String> {
+) -> Result<String> {
     if notify == Some(true) {
         return monitor::container_action(&app, &name, &action).await;
     }
@@ -38,13 +39,13 @@ pub async fn docker_action(
 }
 
 #[tauri::command]
-pub async fn docker_logs(state: State<'_, AppState>, name: String) -> Res<String> {
+pub async fn docker_logs(state: State<'_, AppState>, name: String) -> Result<String> {
     let t = ssh_target(&state)?;
     docker::logs(&t, &name, 300).await
 }
 
 #[tauri::command]
-pub async fn docker_stats(state: State<'_, AppState>, name: String) -> Res<docker::Stats> {
+pub async fn docker_stats(state: State<'_, AppState>, name: String) -> Result<docker::Stats> {
     let t = ssh_target(&state)?;
     docker::stats(&t, &name).await
 }

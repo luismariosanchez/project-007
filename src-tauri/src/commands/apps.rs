@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use tauri::{AppHandle, Emitter, State};
 
-use super::Res;
+use crate::error::{Error, Result};
 use crate::{
     db::{self, AppEntry, AppPatch, Ignored, NewApp},
     defaults,
@@ -13,13 +13,13 @@ use crate::{
 };
 
 #[tauri::command]
-pub fn list_apps(state: State<AppState>) -> Res<Vec<AppEntry>> {
-    db::list(&state.db.lock().unwrap()).map_err(|e| e.to_string())
+pub fn list_apps(state: State<AppState>) -> Result<Vec<AppEntry>> {
+    db::list(&state.db.lock().unwrap()).map_err(Error::from)
 }
 
 #[tauri::command]
-pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: NewApp) -> Res<i64> {
-    let url = url::Url::parse(new_app.url.trim()).map_err(|_| "URL no válida".to_string())?;
+pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: NewApp) -> Result<i64> {
+    let url = url::Url::parse(new_app.url.trim()).map_err(|_| Error::validation("URL no válida"))?;
     new_app.source = "manual".into();
     new_app.host = url.host_str().map(String::from);
     new_app.port = url.port_or_known_default().map(i64::from);
@@ -56,38 +56,38 @@ pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: Ne
 }
 
 #[tauri::command]
-pub fn update_app(app: AppHandle, state: State<AppState>, id: i64, patch: AppPatch) -> Res<()> {
+pub fn update_app(app: AppHandle, state: State<AppState>, id: i64, patch: AppPatch) -> Result<()> {
     db::update(&state.db.lock().unwrap(), id, &patch)?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn delete_app(app: AppHandle, state: State<AppState>, id: i64) -> Res<()> {
+pub fn delete_app(app: AppHandle, state: State<AppState>, id: i64) -> Result<()> {
     db::delete(&state.db.lock().unwrap(), id)?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn reorder_apps(state: State<AppState>, ids: Vec<i64>) -> Res<()> {
+pub fn reorder_apps(state: State<AppState>, ids: Vec<i64>) -> Result<()> {
     db::reorder(&mut state.db.lock().unwrap(), &ids)
 }
 
 #[tauri::command]
-pub fn mark_seen(app: AppHandle, state: State<AppState>) -> Res<()> {
+pub fn mark_seen(app: AppHandle, state: State<AppState>) -> Result<()> {
     db::mark_seen(&state.db.lock().unwrap())?;
     let _ = app.emit("apps-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn list_ignored(state: State<AppState>) -> Res<Vec<Ignored>> {
-    db::ignored_list(&state.db.lock().unwrap()).map_err(|e| e.to_string())
+pub fn list_ignored(state: State<AppState>) -> Result<Vec<Ignored>> {
+    db::ignored_list(&state.db.lock().unwrap()).map_err(Error::from)
 }
 
 #[tauri::command]
-pub fn unignore(state: State<AppState>, origin: String) -> Res<()> {
+pub fn unignore(state: State<AppState>, origin: String) -> Result<()> {
     db::unignore(&state.db.lock().unwrap(), &origin)
 }
 
@@ -97,7 +97,7 @@ pub fn get_status(state: State<AppState>) -> HashMap<i64, AppStatus> {
 }
 
 #[tauri::command]
-pub async fn refresh_status(app: AppHandle) -> Res<()> {
+pub async fn refresh_status(app: AppHandle) -> Result<()> {
     health::check_all(&app).await;
     Ok(())
 }

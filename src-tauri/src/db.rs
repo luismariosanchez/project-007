@@ -6,6 +6,7 @@ use crate::{
     defaults,
     util::{now, origin_key},
 };
+use crate::error::{Error, Result};
 
 pub(crate) const SCHEMA: &str = "
 PRAGMA journal_mode=WAL;
@@ -182,8 +183,8 @@ pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<AppEntry>> {
     .optional()
 }
 
-pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
-    let origin = origin_key(&a.url).ok_or("URL no válida")?;
+pub fn insert(c: &Connection, a: &NewApp) -> Result<i64> {
+    let origin = origin_key(&a.url).ok_or_else(|| Error::validation("URL no válida"))?;
     let category = if a.category.trim().is_empty() {
         defaults::CATEGORY.to_string()
     } else {
@@ -191,8 +192,7 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
     };
     let source = if a.source.is_empty() { "manual" } else { &a.source };
     let sort: i64 = c
-        .query_row("SELECT COALESCE(MAX(sort),0)+1 FROM apps", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+        .query_row("SELECT COALESCE(MAX(sort),0)+1 FROM apps", [], |r| r.get(0))?;
     c.execute(
         "INSERT INTO apps(name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13,?14)",
@@ -212,65 +212,59 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
             sort,
             now()
         ],
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     Ok(c.last_insert_rowid())
 }
 
-pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<(), String> {
-    let e = |e: rusqlite::Error| e.to_string();
+pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<()> {
     if let Some(v) = &p.name {
-        c.execute("UPDATE apps SET name=?1 WHERE id=?2", params![v.trim(), id]).map_err(e)?;
+        c.execute("UPDATE apps SET name=?1 WHERE id=?2", params![v.trim(), id])?;
     }
     if let Some(v) = &p.url {
-        let origin = origin_key(v).ok_or("URL no válida")?;
+        let origin = origin_key(v).ok_or_else(|| Error::validation("URL no válida"))?;
         c.execute(
             "UPDATE apps SET url=?1, origin=?2 WHERE id=?3",
             params![v.trim(), origin, id],
-        )
-        .map_err(e)?;
+        )?;
     }
     if let Some(v) = &p.category {
-        c.execute("UPDATE apps SET category=?1 WHERE id=?2", params![v.trim(), id]).map_err(e)?;
+        c.execute("UPDATE apps SET category=?1 WHERE id=?2", params![v.trim(), id])?;
     }
     if let Some(v) = &p.icon_key {
-        c.execute("UPDATE apps SET icon_key=?1 WHERE id=?2", params![v, id]).map_err(e)?;
+        c.execute("UPDATE apps SET icon_key=?1 WHERE id=?2", params![v, id])?;
     }
     if let Some(v) = p.pinned {
-        c.execute("UPDATE apps SET pinned=?1 WHERE id=?2", params![v as i64, id]).map_err(e)?;
+        c.execute("UPDATE apps SET pinned=?1 WHERE id=?2", params![v as i64, id])?;
     }
     Ok(())
 }
 
 /// Borra una app. Si vino del descubrimiento, se recuerda para no volver a añadirla.
-pub fn delete(c: &Connection, id: i64) -> Result<(), String> {
-    if let Some(a) = get(c, id).map_err(|e| e.to_string())? {
+pub fn delete(c: &Connection, id: i64) -> Result<()> {
+    if let Some(a) = get(c, id)? {
         if a.source != "manual" {
             c.execute(
                 "INSERT OR REPLACE INTO ignored(origin,name,created_at) VALUES(?1,?2,?3)",
                 params![a.origin, a.name, now()],
-            )
-            .map_err(|e| e.to_string())?;
+            )?;
         }
-        c.execute("DELETE FROM apps WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM apps WHERE id=?1", [id])?;
     }
     Ok(())
 }
 
-pub fn reorder(c: &mut Connection, ids: &[i64]) -> Result<(), String> {
-    let tx = c.transaction().map_err(|e| e.to_string())?;
+pub fn reorder(c: &mut Connection, ids: &[i64]) -> Result<()> {
+    let tx = c.transaction()?;
     for (i, id) in ids.iter().enumerate() {
-        tx.execute("UPDATE apps SET sort=?1 WHERE id=?2", params![i as i64, id])
-            .map_err(|e| e.to_string())?;
+        tx.execute("UPDATE apps SET sort=?1 WHERE id=?2", params![i as i64, id])?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(Error::from)
 }
 
-pub fn mark_seen(c: &Connection) -> Result<(), String> {
+pub fn mark_seen(c: &Connection) -> Result<()> {
     c.execute("UPDATE apps SET is_new=0 WHERE is_new=1", [])
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 pub fn find_by_origin(c: &Connection, origin: &str) -> Option<AppEntry> {
@@ -311,10 +305,10 @@ pub fn ignored_list(c: &Connection) -> rusqlite::Result<Vec<Ignored>> {
     rows.collect()
 }
 
-pub fn unignore(c: &Connection, origin: &str) -> Result<(), String> {
+pub fn unignore(c: &Connection, origin: &str) -> Result<()> {
     c.execute("DELETE FROM ignored WHERE origin=?1", [origin])
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 pub fn load_settings(c: &Connection) -> Settings {
@@ -343,8 +337,8 @@ pub struct ConfigExport {
     pub apps: Vec<NewApp>,
 }
 
-pub fn export_config(c: &Connection) -> Result<ConfigExport, String> {
-    let apps = list(c).map_err(|e| e.to_string())?;
+pub fn export_config(c: &Connection) -> Result<ConfigExport> {
+    let apps = list(c)?;
     Ok(ConfigExport {
         version: 1,
         settings: load_settings(c),
@@ -368,7 +362,7 @@ pub fn export_config(c: &Connection) -> Result<ConfigExport, String> {
 }
 
 /// Importa ajustes y añade las apps cuyo origen aún no exista. Devuelve cuántas apps se añadieron.
-pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) -> Result<usize, String> {
+pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) -> Result<usize> {
     if with_settings {
         save_settings(c, &cfg.settings)?;
     }
@@ -383,12 +377,12 @@ pub fn import_config(c: &Connection, cfg: &ConfigExport, with_settings: bool) ->
     Ok(added)
 }
 
-pub fn save_settings(c: &Connection, s: &Settings) -> Result<(), String> {
-    let v = serde_json::to_string(s).map_err(|e| e.to_string())?;
+pub fn save_settings(c: &Connection, s: &Settings) -> Result<()> {
+    let v = serde_json::to_string(s)?;
     c.execute(
         "INSERT OR REPLACE INTO settings(key,value) VALUES('settings',?1)",
         [v],
     )
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(Error::from)
 }

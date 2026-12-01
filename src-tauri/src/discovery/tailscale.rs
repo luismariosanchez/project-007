@@ -5,6 +5,7 @@ use crate::{
     defaults,
     util::{find_exe, hidden_cmd},
 };
+use crate::error::{Error, Result};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -42,19 +43,19 @@ fn parse_node(v: &Value, is_self: bool) -> Option<Device> {
 }
 
 /// Equipos del tailnet según `tailscale status --json`.
-pub async fn devices() -> Result<Vec<Device>, String> {
+pub async fn devices() -> Result<Vec<Device>> {
     let out = hidden_cmd(&find_exe(defaults::TAILSCALE, defaults::TAILSCALE_INSTALL))
         .args(["status", "--json"])
         .output()
         .await
         .map_err(|e| format!("No se pudo ejecutar tailscale: {e}"))?;
     if !out.status.success() {
-        return Err(format!(
+        return Err(Error::Other(format!(
             "tailscale status falló: {}",
             String::from_utf8_lossy(&out.stderr).trim()
-        ));
+        )));
     }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_slice(&out.stdout)?;
     let mut list = vec![];
     if let Some(s) = v.get("Self").and_then(|s| parse_node(s, true)) {
         list.push(s);

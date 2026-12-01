@@ -9,6 +9,7 @@ use tauri::{
 };
 
 use crate::defaults::UI_LABEL;
+use crate::error::{Error, Result};
 
 const TAB_PREFIX: &str = "tab-";
 
@@ -52,14 +53,14 @@ pub fn ui_focus(app: AppHandle) {
 
 /// Busca texto en la página (`window.find`); `back` busca hacia atrás. Texto vacío = quitar selección.
 #[tauri::command]
-pub async fn tab_find(app: AppHandle, label: String, text: String, back: bool) -> Result<(), String> {
+pub async fn tab_find(app: AppHandle, label: String, text: String, back: bool) -> Result<()> {
     let js = if text.is_empty() {
         "window.getSelection && window.getSelection().removeAllRanges()".to_string()
     } else {
-        let q = serde_json::to_string(&text).map_err(|e| e.to_string())?;
+        let q = serde_json::to_string(&text)?;
         format!("window.find({q}, false, {back}, true, false, false, false)")
     };
-    tab(&app, &label)?.eval(&js).map_err(|e| e.to_string())
+    tab(&app, &label)?.eval(&js).map_err(Error::from)
 }
 
 /// `visible = false` al arrancar con Windows: el hub empieza escondido en la bandeja.
@@ -80,12 +81,12 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-fn tab(app: &AppHandle, label: &str) -> Result<Webview, String> {
+fn tab(app: &AppHandle, label: &str) -> Result<Webview> {
     app.get_webview(label)
-        .ok_or_else(|| format!("La pestaña {label} no existe"))
+        .ok_or_else(|| Error::Other(format!("La pestaña {label} no existe")))
 }
 
-fn check_label(label: &str) -> Result<(), String> {
+fn check_label(label: &str) -> Result<()> {
     if label.starts_with(TAB_PREFIX)
         && label
             .chars()
@@ -93,7 +94,7 @@ fn check_label(label: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Etiqueta de pestaña no válida".into())
+        Err(Error::validation("Etiqueta de pestaña no válida"))
     }
 }
 
@@ -115,16 +116,16 @@ pub struct Bounds {
 
 /// Crea (o reutiliza) el webview de una pestaña y lo muestra en `bounds`.
 #[tauri::command]
-pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds) -> Result<(), String> {
+pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds) -> Result<()> {
     check_label(&label)?;
     hide_others(&app, Some(&label));
     if let Some(wv) = app.get_webview(&label) {
         apply_bounds(&wv, bounds)?;
-        wv.show().map_err(|e| e.to_string())?;
+        wv.show()?;
         let _ = wv.set_focus();
         return Ok(());
     }
-    let parsed: url::Url = url.parse().map_err(|_| "URL no válida".to_string())?;
+    let parsed: url::Url = url.parse().map_err(|_| Error::validation("URL no válida"))?;
     let window = app.get_window("main").ok_or("Sin ventana principal")?;
 
     let nav_app = app.clone();
@@ -170,54 +171,52 @@ pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds
             builder,
             LogicalPosition::new(bounds.x, bounds.y),
             LogicalSize::new(bounds.w.max(1.0), bounds.h.max(1.0)),
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
     let _ = wv.set_focus();
     Ok(())
 }
 
-fn apply_bounds(wv: &Webview, b: Bounds) -> Result<(), String> {
-    wv.set_position(LogicalPosition::new(b.x, b.y))
-        .map_err(|e| e.to_string())?;
+fn apply_bounds(wv: &Webview, b: Bounds) -> Result<()> {
+    wv.set_position(LogicalPosition::new(b.x, b.y))?;
     wv.set_size(LogicalSize::new(b.w.max(1.0), b.h.max(1.0)))
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 #[tauri::command]
-pub async fn tab_set_bounds(app: AppHandle, label: String, bounds: Bounds) -> Result<(), String> {
+pub async fn tab_set_bounds(app: AppHandle, label: String, bounds: Bounds) -> Result<()> {
     apply_bounds(&tab(&app, &label)?, bounds)
 }
 
 #[tauri::command]
-pub async fn tab_hide_all(app: AppHandle) -> Result<(), String> {
+pub async fn tab_hide_all(app: AppHandle) -> Result<()> {
     hide_others(&app, None);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn tab_close(app: AppHandle, label: String) -> Result<(), String> {
+pub async fn tab_close(app: AppHandle, label: String) -> Result<()> {
     if let Some(wv) = app.get_webview(&label) {
-        wv.close().map_err(|e| e.to_string())?;
+        wv.close()?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn tab_navigate(app: AppHandle, label: String, url: String) -> Result<(), String> {
-    let parsed: url::Url = url.parse().map_err(|_| "URL no válida".to_string())?;
+pub async fn tab_navigate(app: AppHandle, label: String, url: String) -> Result<()> {
+    let parsed: url::Url = url.parse().map_err(|_| Error::validation("URL no válida"))?;
     tab(&app, &label)?
         .navigate(parsed)
-        .map_err(|e| e.to_string())
+        .map_err(Error::from)
 }
 
 /// back | forward | reload
 #[tauri::command]
-pub async fn tab_nav(app: AppHandle, label: String, action: String) -> Result<(), String> {
+pub async fn tab_nav(app: AppHandle, label: String, action: String) -> Result<()> {
     let js = match action.as_str() {
         "back" => "history.back()",
         "forward" => "history.forward()",
         "reload" => "location.reload()",
-        _ => return Err("Acción no válida".into()),
+        _ => return Err(Error::validation("Acción no válida")),
     };
-    tab(&app, &label)?.eval(js).map_err(|e| e.to_string())
+    tab(&app, &label)?.eval(js).map_err(Error::from)
 }
