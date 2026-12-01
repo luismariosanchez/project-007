@@ -4,12 +4,11 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconExternalLink,
-  IconFileText,
-  IconPlayerPlay,
-  IconPlayerStop,
+  IconPlayerPlayFilled,
+  IconRotate,
+  IconSquare,
+  IconTerminal,
   IconRefresh,
-  IconRotateClockwise,
-  IconTerminal2,
 } from "@tabler/icons-react";
 import { api, errorText, type AppEntry, type Container, type Stats } from "../lib/api";
 import { AppIcon } from "../lib/icons";
@@ -142,7 +141,7 @@ export function Docker() {
     <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-8 py-6">
       <TopBarActions>
         <button className="btn" onClick={() => openTerminal()} title="Abrir una terminal en el servidor">
-          <IconTerminal2 size={14} />
+          <IconTerminal size={14} stroke={2} />
           Terminal del servidor
         </button>
         <button className="icon-btn" onClick={load} disabled={loading} aria-label="Actualizar" title="Actualizar">
@@ -243,7 +242,7 @@ function ContainerRow({
         </button>
         {!on && (
           <button className="btn" onClick={() => onAction("start")} disabled={busy}>
-            <IconPlayerPlay size={13} />
+            <IconPlayerPlayFilled size={12} />
             Encender
           </button>
         )}
@@ -296,47 +295,53 @@ function ContainerDetail({
         )}
         {on && (
           <button className="btn" onClick={onTerminal}>
-            <IconTerminal2 size={14} />
+            <IconTerminal size={14} stroke={2} />
             Terminal
           </button>
         )}
-        <button className="btn" onClick={onLogs}>
-          <IconFileText size={14} />
-          Registros
-        </button>
         {on && (
           <button className="btn" onClick={() => onAction("restart")} disabled={busy}>
-            <IconRotateClockwise size={14} />
+            <IconRotate size={14} stroke={2} />
             Reiniciar
           </button>
         )}
-        {on && (
+        {on ? (
           <button className="btn text-bad!" onClick={() => onAction("stop")} disabled={busy}>
-            <IconPlayerStop size={14} />
+            <IconSquare size={13} stroke={2} />
             Apagar
+          </button>
+        ) : (
+          <button className="btn-primary" onClick={() => onAction("start")} disabled={busy}>
+            <IconPlayerPlayFilled size={12} />
+            Encender
           </button>
         )}
       </div>
 
-      {on && (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
-          <Meter label="CPU" value={stats?.cpu ?? "…"} pct={percent(stats?.cpu)} />
-          <Meter label="Memoria" value={stats?.mem.replace(/iB/g, "B") ?? "…"} pct={percent(stats?.memPerc)} />
-          {c.ports.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[12px] text-muted">Puertos</span>
-              {c.ports.map((p) => (
-                <span key={p} className="rounded-full bg-hover px-2 py-0.5 text-[11.5px]">
-                  {p}
-                </span>
-              ))}
-            </div>
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
+        {on && <Meter label="CPU" value={stats?.cpu ?? "…"} pct={percent(stats?.cpu)} />}
+        {on && <Meter label="Memoria" value={stats?.mem.replace(/iB/g, "B") ?? "…"} pct={percent(stats?.memPerc)} />}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12px] text-muted">Puertos</span>
+          {c.ports.length > 0 ? (
+            c.ports.map((p) => (
+              <span key={p} className="rounded-full bg-hover px-2 py-0.5 text-[11.5px] tabular-nums">
+                {p}
+              </span>
+            ))
+          ) : (
+            <span className="text-[12px] text-faint">Ninguno publicado</span>
           )}
         </div>
-      )}
+      </div>
 
       <div>
-        <div className="mb-1.5 text-[12px] font-semibold text-muted">Últimos registros</div>
+        <div className="mb-1.5 flex items-center">
+          <span className="text-[12px] font-semibold text-muted">Últimos registros</span>
+          <button className="ml-auto rounded-md px-1.5 py-0.5 text-[12px] font-medium text-accent hover:bg-hover" onClick={onLogs}>
+            Ver todos
+          </button>
+        </div>
         <pre className="select-text overflow-x-auto whitespace-pre-wrap break-all rounded-[10px] border border-line bg-card px-3 py-2.5 font-mono text-[11.5px] leading-relaxed text-muted">
           {tail ?? "Cargando…"}
         </pre>
