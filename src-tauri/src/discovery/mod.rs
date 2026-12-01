@@ -7,13 +7,13 @@ pub mod tailscale;
 
 use futures::StreamExt;
 use serde::Serialize;
+use serde_json::json;
 use std::{collections::HashSet, sync::atomic::Ordering, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::{
     db::{self, NewApp, Settings},
-    defaults, health,
+    defaults, health, notify,
     util::{self, origin_key, prettify},
     AppState,
 };
@@ -405,12 +405,8 @@ async fn run_inner(app: &AppHandle) -> Report {
         } else {
             added_names.join(", ")
         };
-        // Mostrar la notificación puede tardar en Windows: que no frene la búsqueda.
         let title = format!("{} apps nuevas en tu servidor", added_names.len());
-        let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let _ = handle.notification().builder().title(title).body(body).show();
-        });
+        notify::send(app, title, body, Some(json!({ "type": "view", "view": "home" })));
     }
     r.finished_at = util::now();
     r
@@ -425,20 +421,7 @@ pub async fn run(app: &AppHandle) -> Result<Report> {
         }
     }
     let _ = app.emit("discovery-started", ());
-    eprintln!("[descubrimiento] iniciando…");
     let report = run_inner(app).await;
-    eprintln!(
-        "[descubrimiento] {} equipos, escaneados {:?}, {} contenedores, {} servicios web, {} nuevos, errores: {:?}",
-        report.devices.len(),
-        report.scanned_hosts,
-        report.containers,
-        report.found.len(),
-        report.added,
-        report.errors
-    );
-    for f in &report.found {
-        eprintln!("  - {} [{}] {}", f.app.name, f.state, f.app.url);
-    }
     {
         let st = app.state::<AppState>();
         st.discovering.store(false, Ordering::SeqCst);

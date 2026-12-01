@@ -227,47 +227,6 @@ pub fn container_for_title<'a>(title: &str, list: &'a [Container]) -> Option<&'a
         .map(|(_, c)| c)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn port_ranges() {
-        let s = "192.168.1.10:80->80/tcp, 100.64.0.1:443->443/tcp, 192.168.1.10:8443-8446->8443-8446/tcp, 443/udp, 2019/tcp";
-        assert_eq!(parse_ports(s), vec![80, 443, 8443, 8444, 8445, 8446]);
-        assert_eq!(parse_ports("0.0.0.0:8096->8096/tcp, :::8096->8096/tcp"), vec![8096]);
-    }
-
-    #[test]
-    fn listening_ports() {
-        let ss = "LISTEN 0 4096 100.64.0.1:8444 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 4096 *:9090 *:*\nLISTEN 0 4096 100.64.0.1%tailscale0:48926 0.0.0.0:*\nLISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*";
-        assert_eq!(parse_listening(ss), vec![8444, 9090]);
-    }
-
-    #[test]
-    fn caddyfile_routes() {
-        let cf = "{\n\tdefault_sni 192.168.1.10\n}\nmanga.lan {\n\ttls internal\n\treverse_proxy site-manga_visor:3000\n}\n\
-servidor.tailnet.ts.net {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\treverse_proxy homarr:7575\n}\n\
-servidor.tailnet.ts.net:8445 {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\treverse_proxy site-anime_visor:3000\n}\n\
-:9000, http://other.lan {\n\treverse_proxy /api/* http://api:8080\n}\n";
-        let r = parse_caddyfile(cf);
-        let h = "servidor.tailnet.ts.net";
-        assert_eq!(route_container(&r, h, 443), Some("homarr"));
-        assert_eq!(route_container(&r, "SERVIDOR.tailnet.ts.net", 8445), Some("site-anime_visor"));
-        assert_eq!(route_container(&r, "manga.lan", 443), Some("site-manga_visor"));
-        assert_eq!(route_container(&r, h, 9000), Some("api"));
-        assert_eq!(route_container(&r, "other.lan", 80), Some("api"));
-        assert_eq!(route_container(&r, h, 8446), None);
-    }
-
-    #[test]
-    fn title_to_container() {
-        let mk = |n: &str| Container { id: n.into(), name: n.into(), image: String::new(), status: String::new(), state: "running".into(), ports: vec![], labels: HashMap::new() };
-        let list = vec![mk("site-manga_visor"), mk("site-anime_visor"), mk("web-caddy")];
-        assert_eq!(container_for_title("Manga Visor · Mis mangas", &list).map(|c| c.name.as_str()), Some("site-manga_visor"));
-        assert!(container_for_title("Homarr", &list).is_none());
-    }
-}
 
 pub async fn action(target: &str, name: &str, action: &str) -> Result<String> {
     if !valid_name(name) {
@@ -321,4 +280,46 @@ pub async fn stats(target: &str, name: &str) -> Result<Stats> {
         net: g("NetIO"),
         status: lines.next().unwrap_or("").trim().to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn port_ranges() {
+        let s = "192.168.1.10:80->80/tcp, 100.64.0.1:443->443/tcp, 192.168.1.10:8443-8446->8443-8446/tcp, 443/udp, 2019/tcp";
+        assert_eq!(parse_ports(s), vec![80, 443, 8443, 8444, 8445, 8446]);
+        assert_eq!(parse_ports("0.0.0.0:8096->8096/tcp, :::8096->8096/tcp"), vec![8096]);
+    }
+
+    #[test]
+    fn listening_ports() {
+        let ss = "LISTEN 0 4096 100.64.0.1:8444 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 4096 *:9090 *:*\nLISTEN 0 4096 100.64.0.1%tailscale0:48926 0.0.0.0:*\nLISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*";
+        assert_eq!(parse_listening(ss), vec![8444, 9090]);
+    }
+
+    #[test]
+    fn caddyfile_routes() {
+        let cf = "{\n\tdefault_sni 192.168.1.10\n}\nmanga.lan {\n\ttls internal\n\treverse_proxy site-manga_visor:3000\n}\n\
+servidor.tailnet.ts.net {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\treverse_proxy homarr:7575\n}\n\
+servidor.tailnet.ts.net:8445 {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n\treverse_proxy site-anime_visor:3000\n}\n\
+:9000, http://other.lan {\n\treverse_proxy /api/* http://api:8080\n}\n";
+        let r = parse_caddyfile(cf);
+        let h = "servidor.tailnet.ts.net";
+        assert_eq!(route_container(&r, h, 443), Some("homarr"));
+        assert_eq!(route_container(&r, "SERVIDOR.tailnet.ts.net", 8445), Some("site-anime_visor"));
+        assert_eq!(route_container(&r, "manga.lan", 443), Some("site-manga_visor"));
+        assert_eq!(route_container(&r, h, 9000), Some("api"));
+        assert_eq!(route_container(&r, "other.lan", 80), Some("api"));
+        assert_eq!(route_container(&r, h, 8446), None);
+    }
+
+    #[test]
+    fn title_to_container() {
+        let mk = |n: &str| Container { id: n.into(), name: n.into(), image: String::new(), status: String::new(), state: "running".into(), ports: vec![], labels: HashMap::new() };
+        let list = vec![mk("site-manga_visor"), mk("site-anime_visor"), mk("web-caddy")];
+        assert_eq!(container_for_title("Manga Visor · Mis mangas", &list).map(|c| c.name.as_str()), Some("site-manga_visor"));
+        assert!(container_for_title("Homarr", &list).is_none());
+    }
 }

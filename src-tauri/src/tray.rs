@@ -10,7 +10,12 @@ use tauri::{
     AppHandle, Manager, Wry,
 };
 
-use crate::{db, discovery, launcher, monitor, winshell, AppState};
+use crate::{
+    db,
+    deeplink::send_cmd,
+    discovery::{self, docker},
+    launcher, monitor, winshell, AppState,
+};
 
 const ID: &str = "tray";
 const MAX_APPS: usize = 12;
@@ -36,8 +41,6 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     refresh(app);
     Ok(())
 }
-
-use crate::deeplink::send_cmd;
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
@@ -278,5 +281,3 @@ fn try_refresh(app: &AppHandle) -> tauri::Result<()> {
     }
     Ok(())
 }
-
-use crate::discovery::docker;

@@ -13,6 +13,7 @@ import {
 } from "@tabler/icons-react";
 import { api, errorText, isNotReady, type Project, type ProjectsStatus } from "../lib/api";
 import { defaults } from "../lib/defaults";
+import { ago } from "../lib/format";
 import { ServerSetup } from "../components/ServerSetup";
 import { useHub } from "../lib/store";
 import { Modal } from "../components/Modal";
@@ -21,14 +22,6 @@ import { EmptyState, PageHeader } from "../components/PageHeader";
 import { EnvDialog } from "../components/EnvDialog";
 import { DeployLogDialog } from "../components/DeployLogDialog";
 import { NewProjectDialog } from "../components/NewProjectDialog";
-
-function ago(ts: number | null) {
-  if (!ts) return "";
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
-  if (s < 3600) return `hace ${Math.max(1, Math.round(s / 60))} min`;
-  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
-  return `hace ${Math.round(s / 86400)} d`;
-}
 
 function badge(p: Project, deploying: boolean) {
   if (deploying) return { text: "Desplegando", cls: "bg-accent-soft text-accent" };
