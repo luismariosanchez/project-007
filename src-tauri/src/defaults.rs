@@ -20,6 +20,9 @@ pub const PROXY_CONTAINER: &str = "hub-caddy";
 #[cfg_attr(not(test), allow(dead_code))]
 /// Red de Docker compartida por Caddy y los contenedores `site-*`.
 pub const DOCKER_NETWORK: &str = "web";
+#[cfg_attr(not(test), allow(dead_code))]
+/// Etiqueta de las imágenes que construye `deploy.sh` (el `prune` solo borra esas).
+pub const IMAGE_LABEL: &str = "homelab-hub=1";
 /// Nombre válido de proyecto (igual que `valid_name` en `hubctl.sh`).
 pub const PROJECT_NAME_RE: &str = r"^[a-z0-9][a-z0-9_]{0,40}$";
 
@@ -40,8 +43,9 @@ pub const DISCOVERY_INTERVAL_MIN_MIN: u64 = 1;
 /// Comprobación de salud de las apps (segundos) y mínimo permitido.
 pub const HEALTH_INTERVAL_SEC: u64 = 30;
 pub const HEALTH_INTERVAL_SEC_MIN: u64 = 10;
-/// Consulta de contenedores Docker.
-pub const DOCKER_POLL: Duration = Duration::from_secs(60);
+/// Consulta de contenedores Docker (segundos) y mínimo permitido.
+pub const DOCKER_INTERVAL_SEC: u64 = 60;
+pub const DOCKER_INTERVAL_SEC_MIN: u64 = 15;
 /// Espera tras una acción sobre un contenedor antes de volver a leer la lista.
 pub const DOCKER_REFRESH_DELAY: Duration = Duration::from_secs(2);
 /// Buscar actualizaciones: primera vez tras arrancar y luego periódicamente.
@@ -86,6 +90,8 @@ pub struct Defaults {
     pub discovery_interval_min_min: u64,
     pub health_interval_sec: u64,
     pub health_interval_sec_min: u64,
+    pub docker_interval_sec: u64,
+    pub docker_interval_sec_min: u64,
 }
 
 #[tauri::command]
@@ -101,6 +107,8 @@ pub fn get_defaults() -> Defaults {
         discovery_interval_min_min: DISCOVERY_INTERVAL_MIN_MIN,
         health_interval_sec: HEALTH_INTERVAL_SEC,
         health_interval_sec_min: HEALTH_INTERVAL_SEC_MIN,
+        docker_interval_sec: DOCKER_INTERVAL_SEC,
+        docker_interval_sec_min: DOCKER_INTERVAL_SEC_MIN,
     }
 }
 
@@ -135,6 +143,17 @@ mod tests {
     fn deploy_coincide_con_defaults() {
         assert!(assigns(DEPLOY_SH, "PROXY", PROXY_CONTAINER), "PROXY en deploy.sh");
         assert!(assigns(DEPLOY_SH, "NETWORK", DOCKER_NETWORK), "NETWORK en deploy.sh");
+        assert!(assigns(DEPLOY_SH, "IMAGE_LABEL", IMAGE_LABEL), "IMAGE_LABEL en deploy.sh");
+    }
+
+    #[test]
+    fn el_prune_solo_borra_imagenes_del_hub() {
+        let prunes: Vec<&str> = DEPLOY_SH.lines().filter(|l| l.contains("image prune")).collect();
+        assert!(!prunes.is_empty());
+        for l in prunes {
+            assert!(l.contains("--filter \"label=$IMAGE_LABEL\""), "prune sin filtro: {l}");
+        }
+        assert!(DEPLOY_SH.contains("docker build -q --label \"$IMAGE_LABEL\""));
     }
 
     #[test]

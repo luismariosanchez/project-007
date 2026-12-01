@@ -50,6 +50,8 @@ export interface Settings {
   extraPorts: number[];
   discoveryIntervalMin: number;
   healthIntervalSec: number;
+  /** Cada cuánto se consulta la lista de contenedores Docker. */
+  dockerIntervalSec: number;
   projectsDir: string;
   /** Atajo global que abre el buscador desde cualquier sitio (vacío = desactivado). */
   globalHotkey: string;
