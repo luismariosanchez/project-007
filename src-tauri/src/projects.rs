@@ -534,7 +534,8 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
         .get_window("main")
         .and_then(|w| Some(w.is_visible().ok()? && w.is_focused().ok()?))
         .unwrap_or(false);
-    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_down;
+    // Un despliegue no es una caída: tiene su propio ajuste, no `notify_down`.
+    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_deploy;
     if !focused && enabled {
         let (title, body) = if ok {
             (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())
