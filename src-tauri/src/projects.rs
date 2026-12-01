@@ -12,7 +12,11 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::{discovery::docker, util::hidden_cmd};
+use crate::{
+    defaults,
+    discovery::docker,
+    util::{find_exe, hidden_cmd},
+};
 
 const HUBCTL: &str = include_str!("../server/hubctl.sh");
 const DEPLOY_SH: &str = include_str!("../server/deploy.sh");
@@ -43,7 +47,7 @@ pub fn valid_dir(d: &str) -> bool {
     DIR_RE.is_match(d) && !d.split('/').any(|p| p == "..")
 }
 
-static NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_]{0,40}$").unwrap());
+static NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(defaults::PROJECT_NAME_RE).unwrap());
 /// Destinos SSH en los que ya se comprobó la versión de hubctl en esta sesión.
 static INSTALLED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 /// Proyectos con un despliegue en marcha.
@@ -248,7 +252,7 @@ pub fn parse_status(out: &str) -> Status {
         }
     }
     if s.timer_unit.is_empty() {
-        s.timer_unit = "web-deploy".into();
+        s.timer_unit = defaults::TIMER_UNIT.into();
     }
     // URL pública: Tailscale si está configurado; si no, la IP de la LAN.
     let host = if s.ts_host.is_empty() { s.lan_ip.clone() } else { s.ts_host.clone() };
@@ -299,17 +303,8 @@ pub async fn timer_log(srv: &Srv) -> Res<String> {
 
 // ---------- GitHub (con `gh` del PC) ----------
 
-fn gh_exe() -> String {
-    let default = r"C:\Program Files\GitHub CLI\gh.exe";
-    if cfg!(windows) && std::path::Path::new(default).exists() {
-        default.into()
-    } else {
-        "gh".into()
-    }
-}
-
 async fn gh(args: &[&str]) -> Res<String> {
-    let out = hidden_cmd(&gh_exe())
+    let out = hidden_cmd(&find_exe(defaults::GH, defaults::GH_INSTALL))
         .args(args)
         .output()
         .await
@@ -592,7 +587,7 @@ mod tests {
 
     #[test]
     fn status_parsing() {
-        let out = "V\t2\nH\tservidor.x.ts.net\t192.168.1.10\nS\tservidor\nN\t8447\nD\tactive\tweb-deploy\nT\tanime_visor\n\
+        let out = "V\t2\nH\tservidor.x.ts.net\t192.168.1.10\nS\tservidor\nN\t8447\nD\tactive\tmi-timer\nT\tanime_visor\n\
 P\tmanga_visor\tgit@github.com:u/manga_visor.git\tmain\t3000\t.\t0\tfc304de\t1794907035\tQuitar algo (#14) \t0\trunning\t8444\t0\t0\t1\n\
 P\tdemo\tgit@github.com:u/demo.git\tmain\t3000\t.\t1\t\t\t \t0\tnone\t\t1\t0\t1\n";
         let s = parse_status(out);
@@ -603,7 +598,7 @@ P\tdemo\tgit@github.com:u/demo.git\tmain\t3000\t.\t1\t\t\t \t0\tnone\t\t1\t0\t1\
         assert_eq!(s.projects[0].subject, "Quitar algo (#14)");
         assert!(s.projects[1].paused && s.projects[1].has_env && s.projects[1].url.is_none());
         assert_eq!(s.hostname, "servidor");
-        assert_eq!(s.timer_unit, "web-deploy");
+        assert_eq!(s.timer_unit, "mi-timer");
     }
 
     #[test]
@@ -613,13 +608,13 @@ P\tdemo\tgit@github.com:u/demo.git\tmain\t3000\t.\t1\t\t\t \t0\tnone\t\t1\t0\t1\
 P\tweb\tgit@github.com:u/web.git\tmain\tstatic\tdist\t0\t\t\t \t0\tstatic\t8443\t0\t0\t0\n";
         let s = parse_status(out);
         assert_eq!(s.projects[0].url.as_deref(), Some("https://192.168.1.10:8443/"));
-        assert_eq!(s.timer_unit, "web-deploy");
+        assert_eq!(s.timer_unit, defaults::TIMER_UNIT);
     }
 
     #[test]
     fn dirs() {
-        assert!(valid_dir("~/webserver") && valid_dir("/opt/hub") && valid_dir("~"));
-        for bad in ["", "~/a b", "~/a;rm -rf /", "$HOME/x", "~/../etc", "webserver", "~/x`id`"] {
+        assert!(valid_dir(defaults::PROJECTS_DIR) && valid_dir("/opt/hub") && valid_dir("~"));
+        for bad in ["", "~/a b", "~/a;rm -rf /", "$HOME/x", "~/../etc", "carpeta", "~/x`id`"] {
             assert!(!valid_dir(bad), "{bad}");
         }
     }
@@ -636,13 +631,13 @@ P\tweb\tgit@github.com:u/web.git\tmain\tstatic\tdist\t0\t\t\t \t0\tstatic\t8443\
 mod live {
     /// Solo lectura contra un servidor real:
     /// `$env:HUB_TEST_TARGET="usuario@servidor"; cargo test --lib projects::live -- --ignored --nocapture`
-    /// Opcional: `HUB_TEST_DIR` (por defecto `~/webserver`) y `HUB_TEST_REPO` para probar `gh`.
+    /// Opcional: `HUB_TEST_DIR` (por defecto `defaults::PROJECTS_DIR`) y `HUB_TEST_REPO` para probar `gh`.
     #[tokio::test]
     #[ignore]
     async fn read_only_against_server() {
         let srv = super::Srv {
             target: std::env::var("HUB_TEST_TARGET").expect("define HUB_TEST_TARGET=usuario@servidor"),
-            dir: std::env::var("HUB_TEST_DIR").unwrap_or_else(|_| "~/webserver".into()),
+            dir: std::env::var("HUB_TEST_DIR").unwrap_or_else(|_| crate::defaults::PROJECTS_DIR.into()),
         };
         let t = &srv;
         let s = super::status(t).await.expect("status");

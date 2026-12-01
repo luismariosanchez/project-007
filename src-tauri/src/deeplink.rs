@@ -16,7 +16,7 @@ use std::sync::{
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
-use crate::{db, launcher, tabs::UI_LABEL, AppState};
+use crate::{db, defaults::UI_LABEL, launcher, AppState};
 
 pub const SCHEME: &str = "homelab";
 

@@ -314,7 +314,7 @@ mod live {
     #[tokio::test]
     #[ignore]
     async fn probe_cockpit() {
-        let c = crate::util::http_client(5);
+        let c = crate::util::http_client(crate::defaults::HTTP_TIMEOUT_SEC);
         // `$env:HUB_TEST_HOST="servidor.tailnet.ts.net"` (equipo con Cockpit en el 9090)
         let host = std::env::var("HUB_TEST_HOST").expect("define HUB_TEST_HOST");
         let w = super::probe_web(&c, &host, 9090).await.expect("sin respuesta");

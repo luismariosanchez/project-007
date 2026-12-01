@@ -1,7 +1,10 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::util::hidden_cmd;
+use crate::{
+    defaults,
+    util::{find_exe, hidden_cmd},
+};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -12,15 +15,6 @@ pub struct Device {
     pub os: String,
     pub online: bool,
     pub is_self: bool,
-}
-
-fn tailscale_exe() -> String {
-    let default = r"C:\Program Files\Tailscale\tailscale.exe";
-    if cfg!(windows) && std::path::Path::new(default).exists() {
-        default.to_string()
-    } else {
-        "tailscale".to_string()
-    }
 }
 
 fn parse_node(v: &Value, is_self: bool) -> Option<Device> {
@@ -49,7 +43,7 @@ fn parse_node(v: &Value, is_self: bool) -> Option<Device> {
 
 /// Equipos del tailnet según `tailscale status --json`.
 pub async fn devices() -> Result<Vec<Device>, String> {
-    let out = hidden_cmd(&tailscale_exe())
+    let out = hidden_cmd(&find_exe(defaults::TAILSCALE, defaults::TAILSCALE_INSTALL))
         .args(["status", "--json"])
         .output()
         .await

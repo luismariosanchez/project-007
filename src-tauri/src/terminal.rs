@@ -61,7 +61,8 @@ pub fn term_open(
         return Err("Destino SSH no válido (usa usuario@host)".into());
     }
     let mut cmd = CommandBuilder::new("ssh");
-    cmd.args(["-t", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new", &target]);
+    let connect_timeout = format!("ConnectTimeout={}", crate::defaults::SSH_CONNECT_TIMEOUT_SEC);
+    cmd.args(["-t", "-o", &connect_timeout, "-o", "StrictHostKeyChecking=accept-new", &target]);
     if let Some(c) = container.as_deref().filter(|c| !c.is_empty()) {
         if !docker::valid_name(c) {
             return Err("Nombre de contenedor no válido".into());

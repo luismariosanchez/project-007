@@ -5,7 +5,7 @@ pub fn http_client(timeout_secs: u64) -> reqwest::Client {
     reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
         .timeout(Duration::from_secs(timeout_secs))
-        .connect_timeout(Duration::from_secs(3))
+        .connect_timeout(crate::defaults::HTTP_CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent("HomelabHub/0.1")
         .build()
@@ -19,6 +19,21 @@ pub fn hidden_cmd(program: &str) -> tokio::process::Command {
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     c.kill_on_drop(true);
     c
+}
+
+/// Ruta de un programa externo: en Windows, la primera de `install` que exista dentro de
+/// `%ProgramFiles%` (o `C:\Program Files` si la variable no está); si no, `name` tal cual
+/// para que se busque en el `PATH`.
+pub fn find_exe(name: &str, install: &[&str]) -> String {
+    if cfg!(windows) {
+        let base = std::env::var_os("ProgramFiles")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| r"C:\Program Files".into());
+        if let Some(p) = install.iter().map(|rel| base.join(rel)).find(|p| p.is_file()) {
+            return p.to_string_lossy().into_owned();
+        }
+    }
+    name.to_string()
 }
 
 /// Clave de deduplicación: `host:puerto` (sin esquema ni ruta).
