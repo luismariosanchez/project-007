@@ -99,6 +99,8 @@ pub struct Settings {
     pub global_hotkey: String,
     /// Avisar cuando una app deja de responder o un contenedor se cae.
     pub notify_down: bool,
+    /// Avisar cuando termina un despliegue de un proyecto (bien o mal).
+    pub notify_deploy: bool,
 }
 
 pub const DEFAULT_PROJECTS_DIR: &str = "~/webserver";
@@ -119,6 +121,7 @@ impl Default for Settings {
             health_interval_sec: 30,
             global_hotkey: "Alt+Space".into(),
             notify_down: true,
+            notify_deploy: true,
         }
     }
 }

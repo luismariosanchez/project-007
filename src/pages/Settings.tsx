@@ -260,7 +260,7 @@ function ServerSettings() {
     </label>
   );
 
-  const toggle = (k: "autoAdd" | "notify" | "scanEnabled" | "scanSelf" | "notifyDown", label: string) => (
+  const toggle = (k: "autoAdd" | "notify" | "scanEnabled" | "scanSelf" | "notifyDown" | "notifyDeploy", label: string) => (
     <label className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-hover/60">
       {label}
       <input type="checkbox" role="switch" className="switch" checked={s[k]} onChange={(e) => set(k, e.target.checked)} />
@@ -307,7 +307,8 @@ function ServerSettings() {
           <input className="field" value={s.globalHotkey} onChange={(e) => set("globalHotkey", e.target.value)} placeholder="Alt+Space" spellCheck={false} />,
         )}
         <AutostartToggle />
-        {toggle("notifyDown", "Avisar si una app deja de responder, un contenedor se cae o termina un despliegue")}
+        {toggle("notifyDown", "Avisar si una app deja de responder o un contenedor se cae")}
+        {toggle("notifyDeploy", "Avisar cuando termina un despliegue (si el hub no está en primer plano)")}
       </section>
 
       <section className="surface flex flex-col gap-4 p-5">

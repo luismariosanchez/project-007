@@ -55,6 +55,7 @@ export interface Settings {
   globalHotkey: string;
   /** Avisar si una app deja de responder o un contenedor se cae. */
   notifyDown: boolean;
+  notifyDeploy: boolean;
 }
 
 export interface UpdateInfo {

@@ -534,7 +534,8 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
         .get_window("main")
         .and_then(|w| Some(w.is_visible().ok()? && w.is_focused().ok()?))
         .unwrap_or(false);
-    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_down;
+    // Un despliegue no es una caída: tiene su propio ajuste, no `notify_down`.
+    let enabled = crate::db::load_settings(&app.state::<crate::AppState>().db.lock().unwrap()).notify_deploy;
     if !focused && enabled {
         let (title, body) = if ok {
             (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())
@@ -557,15 +558,12 @@ async fn deploy_inner(app: &AppHandle, srv: &Srv, name: &str) -> Res<bool> {
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("sin salida")?;
     let mut lines = BufReader::new(stdout).lines();
-    let mut failed_build = false;
     while let Ok(Some(line)) = lines.next_line().await {
-        if line.contains("fallo build") || line.contains("fallo clone") || line.contains("fallo fetch") {
-            failed_build = true;
-        }
         log(app, name, line);
     }
+    // deploy.sh termina con `exit $FAILED` (clone, fetch, build o arranque) y hubctl lo propaga.
     let status = child.wait().await.map_err(|e| e.to_string())?;
-    let ok = status.success() && !failed_build;
+    let ok = status.success();
     log(app, name, if ok { "✓ Despliegue terminado".to_string() } else { "✗ El despliegue falló".to_string() });
     Ok(ok)
 }
