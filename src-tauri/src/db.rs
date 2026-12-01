@@ -2,9 +2,12 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use crate::util::{now, origin_key};
+use crate::{
+    defaults,
+    util::{now, origin_key},
+};
 
-const SCHEMA: &str = "
+pub(crate) const SCHEMA: &str = "
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS apps(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,23 +106,21 @@ pub struct Settings {
     pub notify_deploy: bool,
 }
 
-pub const DEFAULT_PROJECTS_DIR: &str = "~/webserver";
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
             ssh_target: String::new(),
             docker_url_host: String::new(),
-            projects_dir: DEFAULT_PROJECTS_DIR.into(),
+            projects_dir: defaults::PROJECTS_DIR.into(),
             auto_add: true,
             notify: true,
             scan_enabled: true,
             scan_self: false,
             scan_hosts: vec![],
             extra_ports: vec![],
-            discovery_interval_min: 10,
-            health_interval_sec: 30,
-            global_hotkey: "Alt+Space".into(),
+            discovery_interval_min: defaults::DISCOVERY_INTERVAL_MIN,
+            health_interval_sec: defaults::HEALTH_INTERVAL_SEC,
+            global_hotkey: defaults::GLOBAL_HOTKEY.into(),
             notify_down: true,
             notify_deploy: true,
         }
@@ -181,7 +182,7 @@ pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<AppEntry>> {
 pub fn insert(c: &Connection, a: &NewApp) -> Result<i64, String> {
     let origin = origin_key(&a.url).ok_or("URL no válida")?;
     let category = if a.category.trim().is_empty() {
-        "Otros".to_string()
+        defaults::CATEGORY.to_string()
     } else {
         a.category.trim().to_string()
     };
@@ -323,7 +324,7 @@ pub fn load_settings(c: &Connection) -> Settings {
     .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
     .map(|mut s| {
         if s.projects_dir.trim().is_empty() {
-            s.projects_dir = DEFAULT_PROJECTS_DIR.into();
+            s.projects_dir = defaults::PROJECTS_DIR.into();
         }
         s
     })

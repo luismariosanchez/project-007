@@ -6,13 +6,10 @@ use serde_json::json;
 use std::{
     collections::{HashMap, HashSet},
     sync::LazyLock,
-    time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
-use crate::{db, discovery::docker, notify, tray, AppState};
-
-const POLL: Duration = Duration::from_secs(60);
+use crate::{db, defaults, discovery::docker, notify, tray, AppState};
 
 static EXIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Exited \((\d+)\)").unwrap());
 
@@ -47,7 +44,7 @@ pub async fn container_action(app: &AppHandle, name: &str, action: &str) -> Resu
     }
     let h = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(defaults::DOCKER_REFRESH_DELAY).await;
         let _ = refresh_now(&h).await;
     });
     r
@@ -71,7 +68,7 @@ pub async fn docker_loop(app: AppHandle) {
             }
             prev = list.iter().map(|c| (c.name.clone(), c.state.clone())).collect();
         }
-        tokio::time::sleep(POLL).await;
+        tokio::time::sleep(defaults::DOCKER_POLL).await;
     }
 }
 

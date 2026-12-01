@@ -3,11 +3,10 @@
 
 use serde::Serialize;
 use serde_json::json;
-use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::notify;
+use crate::{defaults, notify};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +61,7 @@ pub async fn update_loop(app: AppHandle) {
         return;
     }
     let mut announced = String::new();
-    tokio::time::sleep(Duration::from_secs(30)).await;
+    tokio::time::sleep(defaults::UPDATE_FIRST_CHECK).await;
     loop {
         if let Ok(Some(u)) = find(&app).await {
             if u.version != announced {
@@ -75,6 +74,6 @@ pub async fn update_loop(app: AppHandle) {
                 );
             }
         }
-        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        tokio::time::sleep(defaults::UPDATE_INTERVAL).await;
     }
 }

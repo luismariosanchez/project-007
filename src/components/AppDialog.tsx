@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorText, normalizeUrl, type AppEntry } from "../lib/api";
-import { CATEGORY_ORDER } from "../lib/icons";
+import { defaults } from "../lib/defaults";
+import { categoryOrder } from "../lib/icons";
 import { useHub } from "../lib/store";
 import { Modal } from "./Modal";
 
@@ -14,7 +15,7 @@ export function AppDialog({ app, initialUrl, onClose }: { app?: AppEntry; initia
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const categories = Array.from(new Set([...CATEGORY_ORDER, ...apps.map((a) => a.category)]));
+  const categories = Array.from(new Set([...categoryOrder(), ...apps.map((a) => a.category)]));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +61,7 @@ export function AppDialog({ app, initialUrl, onClose }: { app?: AppEntry; initia
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-[13px] text-muted">Categoría</span>
-          <input className="field" list="cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Otros" />
+          <input className="field" list="cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder={defaults().category} />
           <datalist id="cats">
             {categories.map((c) => (
               <option key={c} value={c} />

@@ -13,7 +13,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::{
     db::{self, NewApp, Settings},
-    health,
+    defaults, health,
     util::{self, origin_key, prettify},
     AppState,
 };
@@ -215,7 +215,7 @@ async fn docker_candidates(
                         .get("hub.category")
                         .cloned()
                         .or(cat.map(|k| k.category.to_string()))
-                        .unwrap_or_else(|| "Otros".into()),
+                        .unwrap_or_else(|| defaults::CATEGORY.into()),
                     source: "docker".into(),
                     host: h,
                     port: p,
@@ -243,7 +243,7 @@ fn scan_candidate(t: &scanner::Target, port: u16, w: enrich::WebInfo) -> Candida
             url: w.url,
             icon_key: cat.map(|k| k.icon.to_string()),
             icon_data: None,
-            category: cat.map(|k| k.category.to_string()).unwrap_or_else(|| "Otros".into()),
+            category: cat.map(|k| k.category.to_string()).unwrap_or_else(|| defaults::CATEGORY.into()),
             source: "scan".into(),
             host: h,
             port: p,
@@ -263,7 +263,7 @@ async fn run_inner(app: &AppHandle) -> Report {
         db::load_settings(&c)
     };
     let mut r = Report { started_at: util::now(), ..Default::default() };
-    let client = util::http_client(5);
+    let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
 
     let devices = match tailscale::devices().await {
         Ok(d) => d,
@@ -456,13 +456,13 @@ pub async fn run(app: &AppHandle) -> Result<Report, String> {
 }
 
 pub async fn discovery_loop(app: AppHandle) {
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    tokio::time::sleep(defaults::STARTUP_DELAY).await;
     loop {
         let _ = run(&app).await;
         let mins = {
             let st = app.state::<AppState>();
             let c = st.db.lock().unwrap();
-            db::load_settings(&c).discovery_interval_min.max(1)
+            db::load_settings(&c).discovery_interval_min.max(defaults::DISCOVERY_INTERVAL_MIN_MIN)
         };
         tokio::time::sleep(Duration::from_secs(mins * 60)).await;
     }

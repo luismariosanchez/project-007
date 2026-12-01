@@ -6,7 +6,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{db, notify, tray, util, AppState};
+use crate::{db, defaults, notify, tray, util, AppState};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -50,7 +50,7 @@ pub async fn check_all(app: &AppHandle) {
         let c = st.db.lock().unwrap();
         db::list(&c).unwrap_or_default()
     };
-    let client = util::http_client(6);
+    let client = util::http_client(defaults::HEALTH_HTTP_TIMEOUT_SEC);
     let results = futures::future::join_all(apps.iter().map(|a| {
         let client = client.clone();
         async move { (a.id, probe(&client, &a.url).await) }
@@ -126,7 +126,7 @@ pub async fn health_loop(app: AppHandle) {
         let secs = {
             let st = app.state::<AppState>();
             let c = st.db.lock().unwrap();
-            db::load_settings(&c).health_interval_sec.max(10)
+            db::load_settings(&c).health_interval_sec.max(defaults::HEALTH_INTERVAL_SEC_MIN)
         };
         tokio::time::sleep(Duration::from_secs(secs)).await;
     }

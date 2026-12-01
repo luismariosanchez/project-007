@@ -71,10 +71,11 @@ pub fn ssh_command(target: &str, remote_cmd: &str) -> Result<tokio::process::Com
     if !valid_target(target) {
         return Err("Destino SSH no válido (usa usuario@host)".into());
     }
+    let connect_timeout = format!("ConnectTimeout={}", crate::defaults::SSH_CONNECT_TIMEOUT_SEC);
     let mut c = hidden_cmd("ssh");
     c.args([
         "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=8",
+        "-o", &connect_timeout,
         "-o", "StrictHostKeyChecking=accept-new",
         target,
         remote_cmd,

@@ -12,6 +12,7 @@ import {
   IconVariable,
 } from "@tabler/icons-react";
 import { api, errorText, isNotReady, type Project, type ProjectsStatus } from "../lib/api";
+import { defaults } from "../lib/defaults";
 import { ServerSetup } from "../components/ServerSetup";
 import { useHub } from "../lib/store";
 import { Modal } from "../components/Modal";
@@ -253,7 +254,7 @@ export function Projects() {
       {dialog?.kind === "env" && status && <EnvDialog name={dialog.name} dir={status.dir} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog?.kind === "deploy" && <DeployLogDialog name={dialog.name} onClose={() => setDialog(null)} />}
       {dialog?.kind === "logs" && <LogsDialog name={`site-${dialog.name}`} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? "web-deploy"} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? defaults().timerUnit} onClose={() => setDialog(null)} />}
     </div>
   );
 }

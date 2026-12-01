@@ -8,7 +8,8 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,
 };
 
-pub const UI_LABEL: &str = "ui";
+use crate::defaults::UI_LABEL;
+
 const TAB_PREFIX: &str = "tab-";
 
 /// Esquema falso con el que las webs avisan al hub de un atajo de teclado: el script inyectado

@@ -1,4 +1,5 @@
 mod db;
+mod defaults;
 mod deeplink;
 mod discovery;
 mod health;
@@ -73,7 +74,7 @@ async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: NewApp
     new_app.host = h;
     new_app.port = p;
     // Completar nombre/icono a partir de la página.
-    let client = util::http_client(5);
+    let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
     if let Ok(resp) = client.get(new_app.url.trim()).send().await {
         let html = resp.text().await.unwrap_or_default();
         let title = enrich::extract_title(&html);
@@ -163,10 +164,13 @@ fn validate_settings(s: &mut Settings) -> Res<()> {
     }
     s.projects_dir = s.projects_dir.trim().trim_end_matches('/').to_string();
     if s.projects_dir.is_empty() {
-        s.projects_dir = db::DEFAULT_PROJECTS_DIR.into();
+        s.projects_dir = defaults::PROJECTS_DIR.into();
     }
     if !projects::valid_dir(&s.projects_dir) {
-        return Err("Carpeta de proyectos no válida: usa una ruta como ~/webserver o /opt/hub (sin espacios)".into());
+        return Err(format!(
+            "Carpeta de proyectos no válida: usa una ruta como {} o /opt/hub (sin espacios)",
+            defaults::PROJECTS_DIR
+        ));
     }
     Ok(())
 }
@@ -294,7 +298,7 @@ async fn project_deploy(app: AppHandle, state: State<'_, AppState>, name: String
         // Que la web nueva aparezca sola en el inicio.
         let h = app.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            tokio::time::sleep(defaults::STARTUP_DELAY).await;
             let _ = discovery::run(&h).await;
         });
     }
@@ -468,6 +472,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            defaults::get_defaults,
             list_apps,
             add_app,
             update_app,

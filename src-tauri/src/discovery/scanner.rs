@@ -1,5 +1,4 @@
 use futures::StreamExt;
-use std::time::Duration;
 use tokio::net::TcpStream;
 
 /// Puertos donde suelen escuchar apps web de homelab.
@@ -30,7 +29,7 @@ pub async fn open_ports(targets: &[Target], ports: &[u16]) -> Vec<(usize, u16)> 
     futures::stream::iter(jobs)
         .map(|(i, host, port)| async move {
             let ok = tokio::time::timeout(
-                Duration::from_millis(800),
+                crate::defaults::SCAN_PORT_TIMEOUT,
                 TcpStream::connect((host.as_str(), port)),
             )
             .await
@@ -38,7 +37,7 @@ pub async fn open_ports(targets: &[Target], ports: &[u16]) -> Vec<(usize, u16)> 
             .unwrap_or(false);
             ok.then_some((i, port))
         })
-        .buffer_unordered(128)
+        .buffer_unordered(crate::defaults::SCAN_CONCURRENCY)
         .collect::<Vec<Option<(usize, u16)>>>()
         .await
         .into_iter()

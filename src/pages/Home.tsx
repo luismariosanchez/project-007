@@ -3,7 +3,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, arrayMove, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { IconLoader2, IconPlus, IconRadar, IconSearch, IconSparkles, IconStar, IconX } from "@tabler/icons-react";
 import { api, errorText, type AppEntry } from "../lib/api";
-import { CATEGORY_ORDER } from "../lib/icons";
+import { categoryOrder } from "../lib/icons";
 import { useHub } from "../lib/store";
 import { AppRow } from "../components/AppRow";
 import { AppDialog } from "../components/AppDialog";
@@ -38,8 +38,9 @@ export function Home() {
     if (pinned.length) out.push({ title: "Favoritas", items: pinned, star: true });
     const cats = Array.from(new Set(visible.filter((a) => !a.pinned).map((a) => a.category)));
     cats.sort((a, b) => {
-      const ia = CATEGORY_ORDER.indexOf(a);
-      const ib = CATEGORY_ORDER.indexOf(b);
+      const order = categoryOrder();
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
       return (ia < 0 ? 98 : ia) - (ib < 0 ? 98 : ib) || a.localeCompare(b);
     });
     for (const c of cats) out.push({ title: c, items: visible.filter((a) => !a.pinned && a.category === c) });

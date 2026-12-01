@@ -3,6 +3,7 @@ import { IconCheck, IconDeviceDesktop, IconDownload, IconMoon, IconPlugConnected
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type Settings, type UpdateInfo } from "../lib/api";
+import { defaults } from "../lib/defaults";
 import { useHub } from "../lib/store";
 
 const THEMES = [
@@ -168,6 +169,7 @@ function ServerSettings() {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v });
 
   const build = (): Settings | null => {
+    const d = defaults();
     const extra = ports
       .split(/[\s,]+/)
       .filter(Boolean)
@@ -180,11 +182,11 @@ function ServerSettings() {
       ...s,
       sshTarget: s.sshTarget.trim(),
       dockerUrlHost: s.dockerUrlHost.trim(),
-      projectsDir: s.projectsDir.trim() || "~/webserver",
+      projectsDir: s.projectsDir.trim() || defaults().projectsDir,
       scanHosts: hosts.split(/[\s,]+/).filter(Boolean),
       extraPorts: extra,
-      discoveryIntervalMin: Math.max(1, Math.round(s.discoveryIntervalMin) || 10),
-      healthIntervalSec: Math.max(10, Math.round(s.healthIntervalSec) || 30),
+      discoveryIntervalMin: Math.max(d.discoveryIntervalMinMin, Math.round(s.discoveryIntervalMin) || d.discoveryIntervalMin),
+      healthIntervalSec: Math.max(d.healthIntervalSecMin, Math.round(s.healthIntervalSec) || d.healthIntervalSec),
     };
   };
 
@@ -295,7 +297,7 @@ function ServerSettings() {
         {field(
           "Carpeta de despliegue en el servidor",
           "Donde viven sites.conf, deploy.sh y Caddy. Si no existe, la página Proyectos te ofrece prepararla automáticamente.",
-          <input className="field" value={s.projectsDir} onChange={(e) => set("projectsDir", e.target.value)} placeholder="~/webserver" />,
+          <input className="field" value={s.projectsDir} onChange={(e) => set("projectsDir", e.target.value)} placeholder={defaults().projectsDir} />,
         )}
       </section>
 
@@ -304,7 +306,7 @@ function ServerSettings() {
         {field(
           "Atajo global del buscador",
           "Abre el buscador desde cualquier sitio de Windows, aunque el hub esté en la bandeja. Ejemplos: Alt+Space, Ctrl+Shift+Space, Super+J. Vacío = desactivado.",
-          <input className="field" value={s.globalHotkey} onChange={(e) => set("globalHotkey", e.target.value)} placeholder="Alt+Space" spellCheck={false} />,
+          <input className="field" value={s.globalHotkey} onChange={(e) => set("globalHotkey", e.target.value)} placeholder={defaults().globalHotkey} spellCheck={false} />,
         )}
         <AutostartToggle />
         {toggle("notifyDown", "Avisar si una app deja de responder o un contenedor se cae")}
@@ -331,12 +333,12 @@ function ServerSettings() {
           {field(
             "Buscar cada (min)",
             "Mínimo 1.",
-            <input className="field" type="number" min={1} value={s.discoveryIntervalMin} onChange={(e) => set("discoveryIntervalMin", Number(e.target.value))} />,
+            <input className="field" type="number" min={defaults().discoveryIntervalMinMin} value={s.discoveryIntervalMin} onChange={(e) => set("discoveryIntervalMin", Number(e.target.value))} />,
           )}
           {field(
             "Comprobar estado cada (s)",
             "Mínimo 10.",
-            <input className="field" type="number" min={10} value={s.healthIntervalSec} onChange={(e) => set("healthIntervalSec", Number(e.target.value))} />,
+            <input className="field" type="number" min={defaults().healthIntervalSecMin} value={s.healthIntervalSec} onChange={(e) => set("healthIntervalSec", Number(e.target.value))} />,
           )}
         </div>
       </section>
