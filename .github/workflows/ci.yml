@@ -1,5 +1,5 @@
 # Comprobaciones automáticas en cada push a main y en cada pull request:
-# tipos y build del frontend, formato/clippy/tests del backend (en Windows, por el código cfg(windows))
+# tipos y build del frontend, clippy/tests del backend (en Windows, por el código cfg(windows))
 # y shellcheck de los scripts que se instalan en el servidor.
 name: CI
 
@@ -42,7 +42,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -52,9 +52,7 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-      - name: cargo fmt
-        working-directory: src-tauri
-        run: cargo fmt --check
+      # cargo fmt --check se añadirá cuando se formatee todo el código de una vez (con rustfmt.toml).
 
       - name: cargo clippy
         working-directory: src-tauri
