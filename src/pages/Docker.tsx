@@ -13,6 +13,7 @@ import {
 import { api, errorText, type AppEntry, type Container, type Stats } from "../lib/api";
 import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
+import { askConfirm } from "../components/Confirm";
 import { LogsDialog } from "../components/LogsDialog";
 import { EmptyState } from "../components/PageHeader";
 import { TopBarActions } from "../components/TopBar";
@@ -88,7 +89,15 @@ export function Docker() {
 
   const action = async (c: Container, a: "restart" | "start" | "stop") => {
     const verbs = { restart: "reiniciar", start: "encender", stop: "apagar" };
-    if (a !== "start" && !confirm(`¿Seguro que quieres ${verbs[a]} ${c.name}?`)) return;
+    if (
+      a !== "start" &&
+      !(await askConfirm({
+        title: `¿Seguro que quieres ${verbs[a]} ${c.name}?`,
+        confirmLabel: a === "stop" ? "Apagar" : "Reiniciar",
+        danger: a === "stop",
+      }))
+    )
+      return;
     setBusy(c.name);
     try {
       await api.dockerAction(c.name, a);

@@ -19,6 +19,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type Settings, type UpdateInfo } from "../lib/api";
 import { defaults } from "../lib/defaults";
 import { useHub } from "../lib/store";
+import { askConfirm } from "../components/Confirm";
 import { Group, LinkRow, Row, RowIcon, Switch } from "../components/Grouped";
 
 const THEMES = [
@@ -143,7 +144,13 @@ export function SettingsPage() {
     if (!file) return;
     try {
       const json = await file.text();
-      const withSettings = confirm("¿Sustituir también los ajustes (servidor, búsqueda…) por los del archivo?\n\nCancelar = importar solo las apps.");
+      const withSettings = await askConfirm({
+        title: "¿Sustituir también los ajustes?",
+        message: "Puedes reemplazar los ajustes actuales (servidor, búsqueda…) por los del archivo, o importar solo las apps.",
+        confirmLabel: "Sustituir ajustes",
+        cancelLabel: "Solo las apps",
+      });
+      if (withSettings === null) return;
       const n = await api.importConfig(json, withSettings);
       if (withSettings) {
         const v = await api.getSettings();

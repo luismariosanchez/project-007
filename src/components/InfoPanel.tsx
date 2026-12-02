@@ -3,6 +3,7 @@ import { IconFileText, IconRefresh, IconRotateClockwise } from "@tabler/icons-re
 import { api, errorText, type AppEntry, type Stats } from "../lib/api";
 import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
+import { askConfirm } from "./Confirm";
 import { LogsDialog } from "./LogsDialog";
 
 const SOURCE: Record<string, string> = { manual: "Añadida a mano", scan: "Escaneo de red", docker: "Contenedor Docker" };
@@ -27,7 +28,8 @@ export function InfoPanel({ app, url }: { app?: AppEntry; url: string }) {
   }, [loadStats]);
 
   const restart = async () => {
-    if (!app?.container || !confirm(`¿Reiniciar el contenedor ${app.container}?`)) return;
+    if (!app?.container) return;
+    if (!(await askConfirm({ title: `¿Reiniciar el contenedor ${app.container}?`, confirmLabel: "Reiniciar" }))) return;
     setBusy(true);
     try {
       await api.dockerAction(app.container, "restart");

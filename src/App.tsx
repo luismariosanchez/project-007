@@ -7,6 +7,7 @@ import { TabStrip, TopBar, TopBarSlotProvider } from "./components/TopBar";
 import { WebArea } from "./components/WebArea";
 import { CommandPalette } from "./components/CommandPalette";
 import { Toasts } from "./components/Toasts";
+import { ConfirmHost } from "./components/Confirm";
 import { Home } from "./pages/Home";
 import { Projects } from "./pages/Projects";
 import { Discovery } from "./pages/Discovery";
@@ -126,6 +127,7 @@ export default function App() {
         </main>
         {paletteOpen && <CommandPalette />}
         <Toasts />
+        <ConfirmHost />
       </div>
     </TopBarSlotProvider>
   );
