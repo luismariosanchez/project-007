@@ -240,6 +240,7 @@ pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<()> {
         c.execute("UPDATE apps SET name=?1 WHERE id=?2", params![v.trim(), id])?;
     }
     if let Some(v) = &p.url {
+        crate::util::web_url(v)?;
         let origin = origin_key(v).ok_or_else(|| Error::validation("URL no válida"))?;
         c.execute(
             "UPDATE apps SET url=?1, origin=?2 WHERE id=?3",

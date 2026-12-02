@@ -86,7 +86,7 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
         let _ = w.set_focus();
         return Ok(());
     }
-    let parsed: url::Url = url.parse().map_err(|_| Error::validation("URL no válida"))?;
+    let parsed = crate::util::web_url(&url)?;
     WINDOWS.lock().insert(key.clone(), WinInfo { app_id, title: title.clone(), url: url.clone() });
 
     let window = WindowBuilder::new(&app, &win_label)
@@ -129,6 +129,9 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
                 }
                 return false;
             }
+            if u.scheme() == "file" {
+                return false;
+            }
             let _ = nav_app.emit_to(nav_bar.as_str(), "appweb-url", u.as_str());
             true
         })
@@ -144,7 +147,9 @@ pub async fn app_window_open(app: AppHandle, app_id: Option<i64>, url: String, t
         })
         .on_new_window(move |u, _features| {
             // Los enlaces que piden ventana nueva los abre el hub (en otra ventana o pestaña).
-            let _ = new_app.emit_to(UI_LABEL, "tab-new-window", json!({ "url": u.as_str() }));
+            if crate::util::is_web_scheme(u.scheme()) {
+                let _ = new_app.emit_to(UI_LABEL, "tab-new-window", json!({ "url": u.as_str() }));
+            }
             NewWindowResponse::Deny
         });
     let web = window.add_child(

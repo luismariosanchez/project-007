@@ -12,6 +12,20 @@ pub fn http_client(timeout_secs: u64) -> reqwest::Client {
         .expect("cliente http")
 }
 
+/// Esquemas que el hub abre en sus pestañas y ventanas.
+pub fn is_web_scheme(scheme: &str) -> bool {
+    matches!(scheme, "http" | "https")
+}
+
+/// URL de una web (`http`/`https`). Lo demás (`file:`, `javascript:`, esquemas de otros
+/// programas…) se rechaza: una página abierta en el hub no debe poder abrir archivos locales.
+pub fn web_url(s: &str) -> crate::error::Result<url::Url> {
+    url::Url::parse(s.trim())
+        .ok()
+        .filter(|u| is_web_scheme(u.scheme()))
+        .ok_or_else(|| crate::error::Error::validation("URL no válida (usa http:// o https://)"))
+}
+
 /// Comando externo sin ventana de consola.
 pub fn hidden_cmd(program: &str) -> tokio::process::Command {
     let mut c = tokio::process::Command::new(program);
@@ -77,4 +91,17 @@ pub fn prettify(name: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn solo_webs() {
+        for ok in ["http://srv:8080/", " https://app.lan/x "] {
+            assert!(super::web_url(ok).is_ok(), "{ok}");
+        }
+        for bad in ["file:///C:/Windows/win.ini", "javascript:alert(1)", "ms-settings:", "srv:8080", ""] {
+            assert!(super::web_url(bad).is_err(), "{bad}");
+        }
+    }
 }
