@@ -5,7 +5,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::error::{Error, Result};
 use crate::{
     db::{self, Settings},
-    defaults, launcher, projects, ssh, tray, AppState,
+    defaults, discovery, launcher, projects, ssh, tray, AppState,
 };
 
 #[tauri::command]
@@ -18,8 +18,15 @@ pub fn get_settings(state: State<AppState>) -> Settings {
 pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> Result<Option<String>> {
     validate_settings(&mut settings)?;
     let hotkey = settings.global_hotkey.clone();
+    let prev = state.settings();
+    // Al conectar (o cambiar) el servidor, buscar ya sus apps en vez de esperar a la siguiente pasada.
+    let server_changed = !settings.ssh_target.is_empty()
+        && (prev.ssh_target != settings.ssh_target || prev.docker_url_host.trim() != settings.docker_url_host.trim());
     state.save_settings(settings)?;
     tray::refresh(&app);
+    if server_changed {
+        discovery::run_soon(app.clone());
+    }
     Ok(launcher::apply_hotkey(&app, &hotkey).err())
 }
 

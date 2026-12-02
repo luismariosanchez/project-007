@@ -485,6 +485,17 @@ pub async fn run(app: &AppHandle) -> Result<Report> {
     Ok(report)
 }
 
+/// Lanza una búsqueda en segundo plano; si ya hay una en marcha (quizá con los ajustes
+/// anteriores), espera a que termine y busca de nuevo.
+pub fn run_soon(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        while app.state::<AppState>().discovering.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let _ = run(&app).await;
+    });
+}
+
 pub async fn discovery_loop(app: AppHandle) {
     tokio::time::sleep(defaults::STARTUP_DELAY).await;
     loop {

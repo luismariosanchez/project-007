@@ -120,6 +120,9 @@ export function SettingsPage() {
       const list = await api.dockerList();
       setTest({ ok: true, text: `Conectado · ${list.length} contenedores` });
       setEditServer(false);
+      // Que sus webs aparezcan solas en Apps sin tener que pulsar "Buscar servicios".
+      // Si ya hay una búsqueda en marcha (la lanza el guardado al cambiar de servidor), no pasa nada.
+      api.runDiscovery().catch(() => {});
     } catch (err) {
       setTest({ ok: false, text: errorText(err) });
     } finally {

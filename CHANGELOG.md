@@ -18,6 +18,11 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 - La pestaña Apps muestra un punto cuando hay una app recién añadida, y esta entra en la cuadrícula con una
   animación corta (desactivada si el sistema pide reducir el movimiento).
 
+### Corregido
+
+- Al conectar el servidor SSH (o cambiarlo) se buscan sus servicios al momento: las webs de sus contenedores
+  aparecen solas en Apps sin tener que pulsar «Buscar servicios».
+
 ### Seguridad
 
 - Las pestañas, las ventanas de app y las apps guardadas solo aceptan direcciones `http` y `https`: una web
