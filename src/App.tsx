@@ -8,6 +8,7 @@ import { WebArea } from "./components/WebArea";
 import { CommandPalette } from "./components/CommandPalette";
 import { Toasts } from "./components/Toasts";
 import { ConfirmHost } from "./components/Confirm";
+import { AppDialog } from "./components/AppDialog";
 import { Home } from "./pages/Home";
 import { Projects } from "./pages/Projects";
 import { Discovery } from "./pages/Discovery";
@@ -18,6 +19,7 @@ export default function App() {
   const active = useHub((s) => s.active);
   const view = useHub((s) => s.view);
   const paletteOpen = useHub((s) => s.paletteOpen);
+  const editingApp = useHub((s) => s.editingApp);
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -128,6 +130,7 @@ export default function App() {
         {paletteOpen && <CommandPalette />}
         <Toasts />
         <ConfirmHost />
+        {editingApp && <AppDialog app={editingApp} onClose={() => useHub.getState().setEditingApp(null)} />}
       </div>
     </TopBarSlotProvider>
   );

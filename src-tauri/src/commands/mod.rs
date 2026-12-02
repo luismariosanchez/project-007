@@ -21,6 +21,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::defaults::get_defaults,
         apps::list_apps,
         apps::add_app,
+        apps::add_container_app,
+        apps::restore_app,
         apps::update_app,
         apps::delete_app,
         apps::reorder_apps,

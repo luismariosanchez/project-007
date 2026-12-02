@@ -201,6 +201,10 @@ export interface Bounds {
 export const api = {
   listApps: () => invoke<AppEntry[]>("list_apps"),
   addApp: (newApp: NewApp) => invoke<number>("add_app", { newApp }),
+  /** Pone en Apps la web de un contenedor del servidor. */
+  addContainerApp: (name: string) => invoke<AppEntry>("add_container_app", { name }),
+  /** Pone en Apps una app conocida (la web de un proyecto, o una recién quitada para deshacer). */
+  restoreApp: (newApp: NewApp) => invoke<AppEntry>("restore_app", { newApp }),
   updateApp: (id: number, patch: AppPatch) => invoke<void>("update_app", { id, patch }),
   deleteApp: (id: number) => invoke<void>("delete_app", { id }),
   reorderApps: (ids: number[]) => invoke<void>("reorder_apps", { ids }),

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, rectSortingStrategy } from "@dnd-kit/sortable";
 import { IconLoader2, IconPlus, IconRadar, IconSearch, IconSparkles, IconX } from "@tabler/icons-react";
@@ -22,6 +22,14 @@ export function Home() {
   const favorites = apps.filter((a) => a.pinned);
   const rest = apps.filter((a) => !a.pinned);
   const newApps = apps.filter((a) => a.isNew);
+  const justAdded = useHub((s) => s.justAdded.length > 0);
+
+  // Las apps recién puestas a mano se animan al verlas; luego dejan de contar como novedad.
+  useEffect(() => {
+    if (!justAdded) return;
+    const t = setTimeout(() => useHub.getState().clearJustAdded(), 3000);
+    return () => clearTimeout(t);
+  }, [justAdded]);
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;

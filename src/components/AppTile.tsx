@@ -16,6 +16,7 @@ export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) 
   const isOpen = useHub((s) => s.openWindows.includes(app.id) || s.tabs.some((t) => t.appId === app.id));
   const openApp = useHub((s) => s.openApp);
   const toast = useHub((s) => s.toast);
+  const justAdded = useHub((s) => s.justAdded.includes(app.id));
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const tileRef = useRef<HTMLButtonElement | null>(null);
@@ -91,11 +92,11 @@ export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) 
         } ${isDragging ? "shadow-pop" : ""}`}
       >
         <span className="relative">
-          <span className={down ? "block opacity-45 grayscale" : "block"}>
+          <span className={`block ${down ? "opacity-45 grayscale" : ""} ${justAdded ? "animate-tile-in rounded-[15px]" : ""}`}>
             <AppIcon app={app} size={60} solid />
           </span>
           {down && <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-bg bg-bad" aria-hidden="true" />}
-          {app.isNew && !down && (
+          {(app.isNew || justAdded) && !down && (
             <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-bg bg-accent" aria-hidden="true" />
           )}
         </span>

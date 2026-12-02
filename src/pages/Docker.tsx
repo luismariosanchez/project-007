@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   IconBrandDocker,
+  IconCheck,
+  IconLoader2,
+  IconSquarePlus,
   IconChevronDown,
   IconChevronRight,
   IconExternalLink,
@@ -13,6 +16,7 @@ import {
 import { api, errorText, type AppEntry, type Container, type Stats } from "../lib/api";
 import { AppIcon } from "../lib/icons";
 import { useHub } from "../lib/store";
+import { announceAdded, removeFromApps } from "../lib/appActions";
 import { askConfirm } from "../components/Confirm";
 import { LogsDialog } from "../components/LogsDialog";
 import { EmptyState } from "../components/PageHeader";
@@ -58,6 +62,7 @@ export function Docker() {
   const setView = useHub((s) => s.setView);
   const openTerminal = useHub((s) => s.openTerminal);
   const toast = useHub((s) => s.toast);
+  const report = useHub((s) => s.report);
   const [list, setList] = useState<Container[] | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -129,6 +134,8 @@ export function Docker() {
   const running = (list ?? []).filter((c) => c.state === "running");
   const stopped = (list ?? []).filter((c) => c.state !== "running");
   const appFor = (c: Container) => apps.find((a) => a.container === c.name);
+  /** Puede tener web: publica puertos o la última búsqueda le encontró una (p. ej. detrás de Caddy). */
+  const mayHaveWeb = (c: Container) => c.ports.length > 0 || !!report?.found.some((f) => f.app.container === c.name);
 
   const rows = (items: Container[]) =>
     items.map((c) => (
@@ -136,6 +143,7 @@ export function Docker() {
         key={c.id}
         c={c}
         app={appFor(c)}
+        canAdd={c.state === "running" && mayHaveWeb(c)}
         open={expanded === c.name}
         busy={busy === c.name}
         onToggle={() => setExpanded(expanded === c.name ? null : c.name)}
@@ -204,6 +212,7 @@ export function Docker() {
 function ContainerRow({
   c,
   app,
+  canAdd,
   open,
   busy,
   onToggle,
@@ -214,6 +223,7 @@ function ContainerRow({
 }: {
   c: Container;
   app: AppEntry | undefined;
+  canAdd: boolean;
   open: boolean;
   busy: boolean;
   onToggle: () => void;
@@ -241,7 +251,10 @@ function ContainerRow({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-semibold">{c.name}</span>
-            <span className={`block truncate text-[12px] ${crashed ? "text-bad" : "text-muted"}`}>{desc}</span>
+            <span className={`block truncate text-[12px] ${crashed ? "text-bad" : "text-muted"}`}>
+              {desc}
+              {app && <span className="animate-fade-in"> · en Apps</span>}
+            </span>
           </span>
           {open ? (
             <IconChevronDown size={15} className="shrink-0 text-faint" aria-hidden="true" />
@@ -257,7 +270,7 @@ function ContainerRow({
         )}
       </div>
       {open && (
-        <ContainerDetail id={detailId} c={c} app={app} busy={busy} onAction={onAction} onOpenApp={onOpenApp} onTerminal={onTerminal} onLogs={onLogs} />
+        <ContainerDetail id={detailId} c={c} app={app} canAdd={canAdd} busy={busy} onAction={onAction} onOpenApp={onOpenApp} onTerminal={onTerminal} onLogs={onLogs} />
       )}
     </div>
   );
@@ -267,6 +280,7 @@ function ContainerDetail({
   id,
   c,
   app,
+  canAdd,
   busy,
   onAction,
   onOpenApp,
@@ -276,6 +290,7 @@ function ContainerDetail({
   id: string;
   c: Container;
   app: AppEntry | undefined;
+  canAdd: boolean;
   busy: boolean;
   onAction: (a: "restart" | "start" | "stop") => void;
   onOpenApp: (a: AppEntry) => void;
@@ -285,6 +300,24 @@ function ContainerDetail({
   const on = c.state === "running";
   const [stats, setStats] = useState<Stats | null>(null);
   const [tail, setTail] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  // Solo se anima «En Apps» si se acaba de añadir desde aquí, no al desplegar uno que ya estaba.
+  const [addedHere, setAddedHere] = useState(false);
+
+  const addToApps = async () => {
+    setAdding(true);
+    try {
+      const entry = await api.addContainerApp(c.name);
+      // Que el botón cambie ya, sin esperar a que se recargue la lista de apps.
+      await useHub.getState().loadApps();
+      setAddedHere(true);
+      announceAdded(entry);
+    } catch (e) {
+      useHub.getState().toast(errorText(e), "error");
+    } finally {
+      setAdding(false);
+    }
+  };
 
   useEffect(() => {
     if (on) api.dockerStats(c.name).then(setStats).catch(() => setStats(null));
@@ -301,6 +334,30 @@ function ContainerDetail({
             <IconExternalLink size={14} />
             Abrir app
           </button>
+        )}
+        {app ? (
+          <>
+            <span className={`btn cursor-default border-ok/25 bg-ok/10 text-ok ${addedHere ? "animate-pop" : ""}`}>
+              <IconCheck size={14} stroke={2.6} />
+              En Apps
+            </span>
+            <button className="btn border-transparent bg-transparent text-muted hover:bg-hover hover:text-fg" onClick={() => removeFromApps(app)}>
+              Quitar de Apps
+            </button>
+          </>
+        ) : (
+          canAdd &&
+          (adding ? (
+            <button className="btn text-muted" disabled>
+              <IconLoader2 size={14} className="animate-spin" />
+              Añadiendo…
+            </button>
+          ) : (
+            <button className="btn" onClick={addToApps}>
+              <IconSquarePlus size={14} stroke={2} />
+              Añadir a Apps
+            </button>
+          ))
         )}
         {on && (
           <button className="btn" onClick={onTerminal}>
