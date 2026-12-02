@@ -75,7 +75,19 @@ export interface Tab {
 /** Atajos que funcionan igual desde la interfaz y desde dentro de una web. */
 export type Shortcut = "palette" | "close" | "next" | "prev" | "find" | "address";
 
-interface Toast {
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
+interface ToastOptions {
+  /** Botones del aviso (p. ej. «Deshacer»). Pulsar uno cierra el aviso. */
+  actions?: ToastAction[];
+  /** Milisegundos que se queda a la vista. */
+  duration?: number;
+}
+
+interface Toast extends ToastOptions {
   id: number;
   text: string;
   kind: "info" | "error";
@@ -104,6 +116,10 @@ interface State {
   discovering: boolean;
   report: Report | null;
   toasts: Toast[];
+  /** Apps que el usuario acaba de poner en Apps: punto en la pestaña Apps y animación al verlas. */
+  justAdded: number[];
+  /** App cuyo nombre o icono se está cambiando desde fuera del inicio (p. ej. desde un aviso). */
+  editingApp: AppEntry | null;
   /** Salida de despliegue por proyecto (se conserva aunque se cierre el diálogo). */
   projectLogs: Record<string, string[]>;
   /** Resultado del último despliegue por proyecto: true/false, o ausente si sigue en marcha. */
@@ -136,7 +152,11 @@ interface State {
   runCmd: (cmd: HubCmd) => Promise<void>;
   setDiscovering: (v: boolean) => void;
   setReport: (r: Report | null) => void;
-  toast: (text: string, kind?: Toast["kind"]) => void;
+  toast: (text: string, kind?: Toast["kind"], opts?: ToastOptions) => void;
+  dismissToast: (id: number) => void;
+  markJustAdded: (id: number) => void;
+  clearJustAdded: () => void;
+  setEditingApp: (app: AppEntry | null) => void;
 }
 
 let tabCounter = 0;
@@ -161,6 +181,8 @@ export const useHub = create<State>((set, get) => ({
   discovering: false,
   report: null,
   toasts: [],
+  justAdded: [],
+  editingApp: null,
   projectLogs: {},
   projectDone: {},
 
@@ -291,9 +313,13 @@ export const useHub = create<State>((set, get) => ({
   setFindOpen: (findOpen) => set({ findOpen }),
   setDiscovering: (discovering) => set({ discovering }),
   setReport: (report) => set({ report }),
-  toast: (text, kind = "info") => {
+  toast: (text, kind = "info", opts = {}) => {
     const id = ++toastCounter;
-    set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 4500);
+    set((s) => ({ toasts: [...s.toasts, { id, text, kind, ...opts }] }));
+    setTimeout(() => get().dismissToast(id), opts.duration ?? (opts.actions?.length ? 6000 : 4500));
   },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  markJustAdded: (id) => set((s) => ({ justAdded: s.justAdded.includes(id) ? s.justAdded : [...s.justAdded, id] })),
+  clearJustAdded: () => set({ justAdded: [] }),
+  setEditingApp: (editingApp) => set({ editingApp }),
 }));

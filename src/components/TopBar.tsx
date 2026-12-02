@@ -25,6 +25,7 @@ export function TopBar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => vo
   const discovering = useHub((s) => s.discovering);
   const setView = useHub((s) => s.setView);
   const setPaletteOpen = useHub((s) => s.setPaletteOpen);
+  const hasJustAdded = useHub((s) => s.justAdded.length > 0);
   const onPage = (v: View) => active === "home" && view === v;
 
   return (
@@ -39,8 +40,11 @@ export function TopBar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => vo
       {advanced && (
         <nav aria-label="Secciones" className="segmented ml-2">
           {SECTIONS.map((v) => (
-            <button key={v} onClick={() => setView(v)} aria-current={onPage(v) ? "page" : undefined}>
+            <button key={v} className="relative" onClick={() => setView(v)} aria-current={onPage(v) ? "page" : undefined}>
               {VIEW_LABELS[v]}
+              {v === "home" && hasJustAdded && !onPage("home") && (
+                <span className="absolute right-1 top-1 size-[7px] animate-dot-in rounded-full bg-accent ring-2 ring-hover" role="img" aria-label="Apps añadidas" />
+              )}
             </button>
           ))}
         </nav>

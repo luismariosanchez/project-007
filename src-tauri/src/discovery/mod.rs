@@ -412,6 +412,56 @@ async fn run_inner(app: &AppHandle) -> Report {
     r
 }
 
+/// La web de un contenedor, con su nombre e icono, para añadirla a Apps a mano.
+/// Si el contenedor no publica la web él mismo (p. ej. va detrás de Caddy), se busca
+/// entre las webs del resto de contenedores la que le pertenece.
+pub async fn container_app(app: &AppHandle, name: &str) -> Result<NewApp> {
+    let settings = app.state::<AppState>().settings();
+    let target = settings.ssh_target.trim().to_string();
+    if target.is_empty() {
+        return Err("Indica en Ajustes a qué servidor conectarte".into());
+    }
+    let devices = tailscale::devices().await.unwrap_or_default();
+    let info = docker::server_info(&target).await?;
+    let host = docker_url_host(&settings, &devices, &info.hostname);
+    let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
+    let all = std::sync::Arc::new(info.containers);
+    let routes = std::sync::Arc::new(info.proxy_routes);
+    let mine = |c: &Candidate| c.app.container.as_deref() == Some(name);
+
+    let c = all
+        .iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| format!("No existe el contenedor {name}"))?;
+    let mut cands: Vec<Candidate> = docker_candidates(&client, &host, c, &all, &routes)
+        .await
+        .into_iter()
+        .filter(|x| mine(x))
+        .collect();
+    if cands.is_empty() {
+        let others: Vec<docker::Container> =
+            all.iter().filter(|o| o.state == "running" && o.name != name).cloned().collect();
+        let results: Vec<Vec<Candidate>> = futures::stream::iter(others)
+            .map(|o| {
+                let client = client.clone();
+                let host = host.clone();
+                let all = all.clone();
+                let routes = routes.clone();
+                async move { docker_candidates(&client, &host, &o, &all, &routes).await }
+            })
+            .buffer_unordered(16)
+            .collect()
+            .await;
+        cands = results.into_iter().flatten().filter(|x| mine(x)).collect();
+    }
+    let mut cand = cands
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("No hemos encontrado ninguna web en {name}"))?;
+    cand.app.icon_data = enrich::fetch_icon(&client, &cand.app.url, &cand.html).await;
+    Ok(cand.app)
+}
+
 /// Ejecuta un descubrimiento completo (si no hay otro en marcha).
 pub async fn run(app: &AppHandle) -> Result<Report> {
     {

@@ -8,6 +8,16 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+### Añadido
+
+- **Añadir a Apps desde Contenedores y Proyectos.** Al desplegar un contenedor con web aparece «Añadir a Apps»
+  (detecta su nombre e icono, también si va detrás de Caddy) y, una vez dentro, «En Apps» y «Quitar de Apps».
+  En el detalle de un proyecto, el interruptor «Mostrar en Apps».
+- Avisos con botones: «Cambiar nombre o icono» y «Ver en Apps» al añadir; «Deshacer» al quitar. Una app quitada
+  no vuelve a añadirse sola con la búsqueda automática.
+- La pestaña Apps muestra un punto cuando hay una app recién añadida, y esta entra en la cuadrícula con una
+  animación corta (desactivada si el sistema pide reducir el movimiento).
+
 ### Seguridad
 
 - Las pestañas, las ventanas de app y las apps guardadas solo aceptan direcciones `http` y `https`: una web

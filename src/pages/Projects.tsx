@@ -22,7 +22,8 @@ import { TopBarActions } from "../components/TopBar";
 import { EnvDialog } from "../components/EnvDialog";
 import { DeployLog, DeployStatus } from "../components/DeployLogDialog";
 import { NewProjectDialog } from "../components/NewProjectDialog";
-import { Group, LinkRow, Row, StatusChip, type Tone } from "../components/Grouped";
+import { Group, LinkRow, Row, StatusChip, Switch, type Tone } from "../components/Grouped";
+import { addKnownApp, removeFromApps } from "../lib/appActions";
 
 /** Estado del proyecto contado en lenguaje normal. */
 function statusOf(p: Project, deploying: boolean): { text: string; tone: Tone } {
@@ -40,6 +41,16 @@ function whenOf(p: Project, deploying: boolean): string {
   if (p.paused) return "No se publican cambios nuevos";
   if (!p.commit) return "Todavía no se ha descargado de GitHub";
   return `Último cambio ${ago(p.committedAt)}`;
+}
+
+/** Misma clave que usa el backend para reconocer una app por su dirección ("host:puerto"). */
+function originOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.toLowerCase()}:${u.port || (u.protocol === "https:" ? 443 : 80)}`;
+  } catch {
+    return null;
+  }
 }
 
 const iconFor = (p: Project) => ({ name: p.name, iconData: null, iconKey: null, category: "" });
@@ -140,6 +151,30 @@ export function Projects() {
     } finally {
       setBusy(null);
     }
+  };
+
+  const appOf = (p: Project) => {
+    if (!p.url) return undefined;
+    const o = originOf(p.url);
+    return apps.find((a) => a.url === p.url || (o !== null && a.origin === o));
+  };
+
+  const [togglingApps, setTogglingApps] = useState(false);
+  const toggleInApps = async (p: Project, on: boolean) => {
+    if (!p.url) return;
+    setTogglingApps(true);
+    const app = appOf(p);
+    if (on && !app) {
+      await addKnownApp({
+        name: p.name,
+        url: p.url,
+        source: p.mode === "static" ? "manual" : "docker",
+        container: p.mode === "static" ? null : `site-${p.name}`,
+      });
+    } else if (!on && app) {
+      await removeFromApps(app, `${p.name} ya no sale en Apps.`);
+    }
+    setTogglingApps(false);
   };
 
   const open = (p: Project) => {
@@ -257,11 +292,20 @@ export function Projects() {
               </Row>
             </Group>
 
-            {!isStatic && (
+            {(p.url || !isStatic) && (
               <Group title="Configuración">
-                <LinkRow label="Variables de entorno" value={p.hasEnv ? "Definidas" : "Ninguna"} onClick={() => setDialog({ kind: "env", name: p.name })} />
-                <LinkRow label="Registros de la app" onClick={() => setDialog({ kind: "logs", name: p.name })} disabled={p.state === "none"} />
-                <LinkRow label="Ver su contenedor" value={`site-${p.name}`} onClick={() => setView("docker")} />
+                {p.url && (
+                  <Row label="Mostrar en Apps" sub="Aparece en el inicio con su icono, como las demás apps" htmlFor="project-in-apps">
+                    <Switch id="project-in-apps" checked={!!appOf(p)} onChange={(v) => toggleInApps(p, v)} disabled={togglingApps} />
+                  </Row>
+                )}
+                {!isStatic && (
+                  <>
+                    <LinkRow label="Variables de entorno" value={p.hasEnv ? "Definidas" : "Ninguna"} onClick={() => setDialog({ kind: "env", name: p.name })} />
+                    <LinkRow label="Registros de la app" onClick={() => setDialog({ kind: "logs", name: p.name })} disabled={p.state === "none"} />
+                    <LinkRow label="Ver su contenedor" value={`site-${p.name}`} onClick={() => setView("docker")} />
+                  </>
+                )}
               </Group>
             )}
 

@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::{
     db::{self, AppEntry, AppPatch, Ignored, NewApp},
     defaults,
-    discovery::enrich,
+    discovery::{self, enrich},
     health::{self, AppStatus},
     util, AppState,
 };
@@ -23,7 +23,55 @@ pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: Ne
     new_app.source = "manual".into();
     new_app.host = url.host_str().map(String::from);
     new_app.port = url.port_or_known_default().map(i64::from);
-    // Completar nombre/icono a partir de la página.
+    complete(&mut new_app).await;
+    let id = db::insert(&state.db.lock(), &new_app)?;
+    let _ = app.emit("apps-changed", ());
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move { health::check_all(&h).await });
+    Ok(id)
+}
+
+/// Añade a Apps la web de un contenedor del servidor (botón «Añadir a Apps» de Contenedores).
+#[tauri::command]
+pub async fn add_container_app(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<AppEntry> {
+    let new_app = discovery::container_app(&app, &name).await?;
+    save_to_apps(&app, &state, new_app)
+}
+
+/// Pone en Apps una app ya conocida: la web de un proyecto o una que se acaba de quitar (Deshacer).
+/// Rellena el nombre y el icono que falten.
+#[tauri::command]
+pub async fn restore_app(app: AppHandle, state: State<'_, AppState>, mut new_app: NewApp) -> Result<AppEntry> {
+    let url = util::web_url(&new_app.url)?;
+    new_app.host = new_app.host.or_else(|| url.host_str().map(String::from));
+    new_app.port = new_app.port.or_else(|| url.port_or_known_default().map(i64::from));
+    if new_app.name.trim().is_empty() || (new_app.icon_data.is_none() && new_app.icon_key.is_none()) {
+        complete(&mut new_app).await;
+    }
+    save_to_apps(&app, &state, new_app)
+}
+
+/// Guarda la app (o devuelve la que ya hay con la misma dirección) y deja de ignorar su dirección,
+/// para que una app quitada antes se pueda volver a poner.
+fn save_to_apps(app: &AppHandle, state: &State<'_, AppState>, new_app: NewApp) -> Result<AppEntry> {
+    let origin = util::origin_key(&new_app.url).ok_or_else(|| Error::validation("URL no válida"))?;
+    let entry = {
+        let conn = state.db.lock();
+        db::unignore(&conn, &origin)?;
+        let id = match db::find_by_origin(&conn, &origin) {
+            Some(e) => e.id,
+            None => db::insert(&conn, &new_app)?,
+        };
+        db::get(&conn, id)?.ok_or_else(|| Error::from("No se pudo guardar la app"))?
+    };
+    let _ = app.emit("apps-changed", ());
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move { health::check_all(&h).await });
+    Ok(entry)
+}
+
+/// Completa nombre, icono y categoría a partir de la página.
+async fn complete(new_app: &mut NewApp) {
     let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
     if let Ok(resp) = client.get(new_app.url.trim()).send().await {
         let html = resp.text().await.unwrap_or_default();
@@ -48,11 +96,6 @@ pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: Ne
     if new_app.name.trim().is_empty() {
         new_app.name = new_app.host.clone().unwrap_or_else(|| "App".into());
     }
-    let id = db::insert(&state.db.lock(), &new_app)?;
-    let _ = app.emit("apps-changed", ());
-    let h = app.clone();
-    tauri::async_runtime::spawn(async move { health::check_all(&h).await });
-    Ok(id)
 }
 
 #[tauri::command]
