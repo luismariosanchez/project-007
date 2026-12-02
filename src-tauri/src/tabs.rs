@@ -125,7 +125,7 @@ pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds
         let _ = wv.set_focus();
         return Ok(());
     }
-    let parsed: url::Url = url.parse().map_err(|_| Error::validation("URL no válida"))?;
+    let parsed = crate::util::web_url(&url)?;
     let window = app.get_window("main").ok_or("Sin ventana principal")?;
 
     let nav_app = app.clone();
@@ -146,6 +146,9 @@ pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds
                 let _ = nav_app.emit_to(UI_LABEL, "hub-key", json!({ "label": nav_label, "key": key }));
                 return false;
             }
+            if u.scheme() == "file" {
+                return false;
+            }
             let _ = nav_app.emit("tab-navigated", json!({ "label": nav_label, "url": u.as_str() }));
             true
         })
@@ -162,7 +165,9 @@ pub async fn tab_open(app: AppHandle, label: String, url: String, bounds: Bounds
         })
         .on_new_window(move |u, _features| {
             // Los enlaces que abren ventana nueva se abren como pestaña nueva del hub.
-            let _ = new_app.emit("tab-new-window", json!({ "url": u.as_str() }));
+            if crate::util::is_web_scheme(u.scheme()) {
+                let _ = new_app.emit("tab-new-window", json!({ "url": u.as_str() }));
+            }
             tauri::webview::NewWindowResponse::Deny
         });
 
@@ -203,7 +208,7 @@ pub async fn tab_close(app: AppHandle, label: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn tab_navigate(app: AppHandle, label: String, url: String) -> Result<()> {
-    let parsed: url::Url = url.parse().map_err(|_| Error::validation("URL no válida"))?;
+    let parsed = crate::util::web_url(&url)?;
     tab(&app, &label)?
         .navigate(parsed)
         .map_err(Error::from)

@@ -19,7 +19,7 @@ pub fn list_apps(state: State<AppState>) -> Result<Vec<AppEntry>> {
 
 #[tauri::command]
 pub async fn add_app(app: AppHandle, state: State<'_, AppState>, mut new_app: NewApp) -> Result<i64> {
-    let url = url::Url::parse(new_app.url.trim()).map_err(|_| Error::validation("URL no válida"))?;
+    let url = util::web_url(&new_app.url)?;
     new_app.source = "manual".into();
     new_app.host = url.host_str().map(String::from);
     new_app.port = url.port_or_known_default().map(i64::from);

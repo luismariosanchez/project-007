@@ -8,6 +8,11 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+### Seguridad
+
+- Las pestañas, las ventanas de app y las apps guardadas solo aceptan direcciones `http` y `https`: una web
+  abierta en el hub ya no puede hacer que abra `file://` ni otros esquemas.
+
 ## [0.2.0] - 2026-12-01
 
 ### Añadido
