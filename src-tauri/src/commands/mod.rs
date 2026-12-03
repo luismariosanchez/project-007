@@ -4,6 +4,7 @@ pub mod apps;
 pub mod desktop;
 pub mod discovery;
 pub mod docker;
+pub mod files;
 pub mod projects;
 pub mod server;
 pub mod settings;
@@ -47,6 +48,23 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         docker::docker_action,
         docker::docker_logs,
         docker::docker_stats,
+        files::files_list,
+        files::files_mkdir,
+        files::files_rename,
+        files::files_trash,
+        files::files_trash_list,
+        files::files_restore,
+        files::files_delete,
+        files::files_empty_trash,
+        files::files_read,
+        files::files_tree,
+        files::files_open_text,
+        files::files_save_text,
+        files::files_download,
+        files::files_upload_start,
+        files::files_upload_chunk,
+        files::files_upload_finish,
+        files::files_upload_cancel,
         server::server_info,
         server::server_reboot,
         projects::projects_status,

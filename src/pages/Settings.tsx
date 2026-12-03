@@ -5,6 +5,7 @@ import {
   IconChevronDown,
   IconDownload,
   IconEyeOff,
+  IconFolder,
   IconMoon,
   IconPower,
   IconRefresh,
@@ -83,6 +84,7 @@ export function SettingsPage() {
       sshTarget: v.sshTarget.trim(),
       dockerUrlHost: v.dockerUrlHost.trim(),
       projectsDir: v.projectsDir.trim() || d.projectsDir,
+      uploadDir: v.uploadDir.trim().replace(/^\/+|\/+$/g, "") || d.uploadDir,
       globalHotkey: v.globalHotkey.trim(),
       scanHosts: hosts.split(/[\s,]+/).filter(Boolean),
       extraPorts: extra,
@@ -301,6 +303,20 @@ export function SettingsPage() {
               />
             </Row>
           )}
+        </Group>
+
+        <Group title="Archivos" footer="Es una carpeta dentro de la tuya en el servidor. Si no existe, se crea al enviar algo.">
+          <Row icon={<RowIcon icon={IconFolder} color="#0a66d9" />} label="Carpeta para lo que envías" sub="Donde se guarda lo que sueltas en «Enviar al servidor»" htmlFor="uploadDir">
+            <input
+              id="uploadDir"
+              className="field max-w-48"
+              value={s.uploadDir}
+              onChange={(e) => edit("uploadDir", e.target.value)}
+              placeholder={defaults().uploadDir}
+              spellCheck={false}
+              {...saveOnBlur}
+            />
+          </Row>
         </Group>
 
         <Group title="Herramientas de servidor" footer="Para gestionar Docker y publicar webs desde GitHub. Al activarlo aparecen Proyectos y Contenedores en la barra superior.">

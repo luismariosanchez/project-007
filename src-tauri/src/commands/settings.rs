@@ -5,7 +5,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::error::{Error, Result};
 use crate::{
     db::{self, Settings},
-    defaults, discovery, launcher, projects, ssh, tray, AppState,
+    defaults, discovery, files, launcher, projects, ssh, tray, AppState,
 };
 
 #[tauri::command]
@@ -44,6 +44,15 @@ fn validate_settings(s: &mut Settings) -> Result<()> {
             "Carpeta de proyectos no válida: usa una ruta como {} o /opt/hub (sin espacios)",
             defaults::PROJECTS_DIR
         )));
+    }
+    s.upload_dir = s.upload_dir.trim().trim_matches('/').to_string();
+    if s.upload_dir.is_empty() {
+        s.upload_dir = defaults::UPLOAD_DIR.into();
+    }
+    if !files::valid_rel(&s.upload_dir) {
+        return Err(Error::validation(
+            "Carpeta para lo que envías no válida: escribe una carpeta de tu usuario, como Compartido o Fotos/Móvil",
+        ));
     }
     Ok(())
 }

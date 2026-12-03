@@ -11,6 +11,8 @@ use std::time::Duration;
 
 /// Carpeta de despliegue de proyectos en el servidor.
 pub const PROJECTS_DIR: &str = "~/webserver";
+/// Carpeta (dentro de la personal del servidor) donde va lo que se manda con «Enviar al servidor».
+pub const UPLOAD_DIR: &str = "Compartido";
 /// Unidades systemd --user del despliegue periódico (`$TIMER.timer` / `$TIMER.service`).
 pub const TIMER_UNIT: &str = "web-deploy";
 // Solo los usan los scripts del servidor; aquí están para comprobar que coinciden (tests).
@@ -81,6 +83,7 @@ pub const TAILSCALE_INSTALL: &[&str] = &[r"Tailscale\tailscale.exe"];
 #[serde(rename_all = "camelCase")]
 pub struct Defaults {
     pub projects_dir: &'static str,
+    pub upload_dir: &'static str,
     pub timer_unit: &'static str,
     pub project_name_re: &'static str,
     pub category: &'static str,
@@ -98,6 +101,7 @@ pub struct Defaults {
 pub fn get_defaults() -> Defaults {
     Defaults {
         projects_dir: PROJECTS_DIR,
+        upload_dir: UPLOAD_DIR,
         timer_unit: TIMER_UNIT,
         project_name_re: PROJECT_NAME_RE,
         category: CATEGORY,

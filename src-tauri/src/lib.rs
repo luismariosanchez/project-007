@@ -5,6 +5,7 @@ mod defaults;
 mod deeplink;
 mod discovery;
 mod error;
+mod files;
 mod health;
 mod launcher;
 mod monitor;

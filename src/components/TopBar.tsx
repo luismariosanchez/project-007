@@ -15,9 +15,11 @@ export function TopBarActions({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null;
 }
 
-const SECTIONS: View[] = ["home", "projects", "docker"];
+/** Pestañas para todos; las de servidor solo salen con «Herramientas de servidor». */
+const SECTIONS: View[] = ["home", "files"];
+const SERVER_SECTIONS: View[] = ["projects", "docker"];
 
-/** Barra superior única: logo, secciones (modo avanzado), buscador, acciones de la página y ajustes. */
+/** Barra superior única: logo, secciones, buscador, acciones de la página y ajustes. */
 export function TopBar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => void }) {
   const view = useHub((s) => s.view);
   const active = useHub((s) => s.active);
@@ -37,18 +39,26 @@ export function TopBar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => vo
         Homelab Hub
       </button>
 
-      {advanced && (
-        <nav aria-label="Secciones" className="segmented ml-2">
-          {SECTIONS.map((v) => (
-            <button key={v} className="relative" onClick={() => setView(v)} aria-current={onPage(v) ? "page" : undefined}>
-              {VIEW_LABELS[v]}
-              {v === "home" && hasJustAdded && !onPage("home") && (
-                <span className="absolute right-1 top-1 size-[7px] animate-dot-in rounded-full bg-accent ring-2 ring-hover" role="img" aria-label="Apps añadidas" />
-              )}
-            </button>
-          ))}
-        </nav>
-      )}
+      <nav aria-label="Secciones" className="segmented ml-2">
+        {SECTIONS.map((v) => (
+          <button key={v} className="relative" onClick={() => setView(v)} aria-current={onPage(v) ? "page" : undefined}>
+            {VIEW_LABELS[v]}
+            {v === "home" && hasJustAdded && !onPage("home") && (
+              <span className="absolute right-1 top-1 size-[7px] animate-dot-in rounded-full bg-accent ring-2 ring-hover" role="img" aria-label="Apps añadidas" />
+            )}
+          </button>
+        ))}
+        {advanced && (
+          <>
+            <span className="mx-0.5 my-1.5 w-px bg-line-strong" aria-hidden="true" />
+            {SERVER_SECTIONS.map((v) => (
+              <button key={v} onClick={() => setView(v)} aria-current={onPage(v) ? "page" : undefined}>
+                {VIEW_LABELS[v]}
+              </button>
+            ))}
+          </>
+        )}
+      </nav>
 
       <button
         className="mx-auto flex h-8 min-w-0 max-w-[360px] flex-1 items-center gap-2 overflow-hidden whitespace-nowrap rounded-[9px] bg-hover pl-[11px] pr-2 text-muted transition-colors hover:text-fg"

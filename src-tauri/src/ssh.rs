@@ -44,6 +44,12 @@ pub async fn ssh(target: &str, remote_cmd: &str) -> Result<String> {
 
 /// Ejecuta por SSH enviando `input` por la entrada estándar.
 pub async fn ssh_input(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> Result<String> {
+    let out = ssh_bytes(target, remote_cmd, input).await?;
+    Ok(String::from_utf8_lossy(&out).to_string())
+}
+
+/// Como `ssh_input`, pero devuelve la salida tal cual (para archivos que no son texto).
+pub async fn ssh_bytes(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let mut cmd = ssh_command(target, remote_cmd)?;
     cmd.stdin(std::process::Stdio::piped())
@@ -64,7 +70,7 @@ pub async fn ssh_input(target: &str, remote_cmd: &str, input: Option<&[u8]>) -> 
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(Error::Ssh(if err.is_empty() { "SSH falló".into() } else { err }));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    Ok(out.stdout)
 }
 
 #[cfg(test)]

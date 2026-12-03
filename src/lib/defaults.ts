@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 /** Valores por defecto de la app. Viven en `src-tauri/src/defaults.rs`; aquí solo se leen. */
 export interface Defaults {
   projectsDir: string;
+  uploadDir: string;
   timerUnit: string;
   projectNameRe: string;
   category: string;

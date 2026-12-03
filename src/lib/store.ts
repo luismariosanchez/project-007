@@ -6,6 +6,7 @@ import { recordStatus } from "./history";
 
 export const VIEW_LABELS = {
   home: "Apps",
+  files: "Archivos",
   projects: "Proyectos",
   discovery: "Descubrimiento",
   docker: "Contenedores",
@@ -71,6 +72,8 @@ export interface Tab {
   kind?: "web" | "term";
   /** Contenedor de la terminal (vacío = el propio servidor). */
   container?: string;
+  /** Carpeta del servidor (relativa a la personal) donde empieza la terminal. */
+  cwd?: string;
 }
 
 /** Atajos que funcionan igual desde la interfaz y desde dentro de una web. */
@@ -148,7 +151,7 @@ interface State {
   setInfoOpen: (v: boolean) => void;
   setPaletteOpen: (v: boolean) => void;
   setFindOpen: (v: boolean) => void;
-  openTerminal: (container?: string) => void;
+  openTerminal: (container?: string, cwd?: string) => void;
   runShortcut: (key: Shortcut) => void;
   runCmd: (cmd: HubCmd) => Promise<void>;
   setDiscovering: (v: boolean) => void;
@@ -242,10 +245,11 @@ export const useHub = create<State>((set, get) => ({
     }));
   },
   activate: (id) => set({ active: id, findOpen: false }),
-  openTerminal: (container) => {
+  openTerminal: (container, cwd) => {
     const id = `tab-term-${++tabCounter}`;
-    const title = container ? `${container} · terminal` : "Servidor · terminal";
-    set((s) => ({ tabs: [...s.tabs, { id, title, url: "", currentUrl: "", kind: "term", container }], active: id }));
+    const where = container || (cwd ? cwd.slice(cwd.lastIndexOf("/") + 1) : "");
+    const title = where ? `${where} · terminal` : "Servidor · terminal";
+    set((s) => ({ tabs: [...s.tabs, { id, title, url: "", currentUrl: "", kind: "term", container, cwd }], active: id }));
   },
   runShortcut: (key) => {
     const st = get();

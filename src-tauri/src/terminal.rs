@@ -51,6 +51,7 @@ pub fn term_open(
     terms: State<Terms>,
     id: String,
     container: Option<String>,
+    cwd: Option<String>,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
@@ -70,6 +71,10 @@ pub fn term_open(
         cmd.arg(format!(
             "docker exec -it {c} sh -c \"command -v bash >/dev/null 2>&1 && exec bash || exec sh\""
         ));
+    } else if let Some(dir) = cwd.as_deref().filter(|d| !d.is_empty()) {
+        // Una carpeta de la personal (p. ej. un proyecto): se entra en ella y se abre la shell de siempre.
+        crate::files::check_rel(dir)?;
+        cmd.arg(format!("cd \"$HOME\"/{} ; exec \"${{SHELL:-/bin/sh}}\" -l", crate::files::sq(dir)));
     }
     cmd.env("TERM", "xterm-256color");
 
