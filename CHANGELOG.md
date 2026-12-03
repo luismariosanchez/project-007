@@ -8,6 +8,10 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+### Corregido
+
+- La terminal que se abre desde un proyecto en Archivos inicia una sesión SSH interactiva y evita que un cierre pendiente interrumpa la conexión.
+
 ## [0.4.0] - 2026-12-03
 
 ### Añadido
