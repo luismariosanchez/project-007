@@ -8,21 +8,30 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Añadido
 
-- **Archivos.** Nueva pestaña junto a Apps (siempre visible; con «Herramientas de servidor» se suman Proyectos y
-  Contenedores) para ver las carpetas de tu usuario en el servidor: miniaturas de fotos, vista grande con flechas,
-  subir arrastrando, descargar a Descargas, crear carpetas, cambiar nombres y una papelera con «Deshacer»,
-  «Restaurar» y «Vaciar papelera». Solo se ve tu carpeta personal, nunca las del sistema ni las ocultas.
-- **Widget «Enviar al servidor».** Sueltas fotos, vídeos o documentos (o los eliges) y se copian a una carpeta del
-  servidor («Compartido» por defecto, se cambia en Ajustes › Archivos) con su barra de progreso. Al terminar,
-  «Ver en Archivos» abre esa carpeta con lo nuevo marcado. Si se corta la conexión, se reenvía solo lo que faltó.
-- **Editor de proyectos en Archivos.** Las carpetas que son proyectos (package.json, Dockerfile, requirements.txt,
-  go.mod, Cargo.toml…) se ven con unas líneas de código y su tipo («Web · Vite + React», «API · Node»). Al abrirlas
-  sale un editor con árbol de archivos, pestañas y números de línea; los archivos de texto sueltos se abren en el
-  mismo editor. No guarda solo: punto de «sin guardar», Guardar o Ctrl+S, y «¿Guardar los cambios?» al cerrar o
-  salir. Si alguien cambió el archivo en el servidor mientras tanto, avisa en vez de pisarlo. «Terminal» abre una
-  terminal del servidor ya dentro de la carpeta del proyecto.
+- **Explorador de Archivos.** En la nueva pestaña puedes recorrer las carpetas visibles de tu directorio personal
+  del servidor, previsualizar fotos, arrastrar archivos para subirlos, descargarlos y organizar carpetas. La papelera
+  permite deshacer el borrado, restaurar archivos y vaciarla.
+- **Widget «Enviar al servidor».** Arrastra o elige fotos, vídeos y documentos para copiarlos al servidor. Puedes
+  cambiar la carpeta de destino en Ajustes → Archivos y abrirla desde el widget al terminar. Si la conexión se
+  interrumpe, el reintento envía los archivos pendientes.
+- **Editor de proyectos.** Archivos reconoce proyectos y muestra su tipo y una vista previa del código. El editor
+  abre proyectos y archivos de texto con árbol de archivos, pestañas y números de línea. Guarda con Ctrl+S, avisa
+  de cambios pendientes al cerrar y detecta si el archivo cambió en el servidor. Puedes abrir una terminal en la
+  carpeta del proyecto.
+- **Widgets en Inicio.** Añade, mueve y cambia de tamaño widgets para notas, pendientes, webs favoritas,
+  actividad reciente y accesos rápidos, entre otros. Puedes abrir una app en el navegador del móvil con su QR.
+  Si conectas un servidor, también puedes ver su estado, el espacio disponible y los contenedores.
+  La disposición se guarda entre sesiones.
+
+### Cambiado
+
+- **Inicio más compacto.** El lanzador se puede filtrar por etiquetas. Al añadir una app se sugieren etiquetas
+  y puedes revisar las que faltan. Para cada app puedes usar su icono automático, elegir un símbolo con color
+  o subir una imagen propia.
 
 ## [0.3.0] - 2026-12-02
 
@@ -105,7 +114,8 @@ Primera versión.
 - Integración con Windows: inicio con el sistema, Jump List, insignia en la barra de tareas y enlaces `homelab://`.
 - Actualizaciones automáticas firmadas desde GitHub Releases.
 
-[Unreleased]: https://github.com/luismariosanchez/project-007/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/luismariosanchez/project-007/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/luismariosanchez/project-007/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/luismariosanchez/project-007/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/luismariosanchez/project-007/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/luismariosanchez/project-007/releases/tag/v0.1.0
