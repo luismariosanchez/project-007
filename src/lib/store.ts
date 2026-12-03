@@ -309,8 +309,7 @@ export const useHub = create<State>((set, get) => ({
     if (active === id) next = rest[idx - 1]?.id ?? rest[idx]?.id ?? "home";
     const closing = tabs.find((t) => t.id === id);
     set({ tabs: rest, active: next });
-    if (closing?.kind === "term") api.termClose(id).catch(() => {});
-    else api.tabClose(id).catch(() => {});
+    if (closing?.kind !== "term") api.tabClose(id).catch(() => {});
   },
   updateTab: (id, patch) =>
     set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),

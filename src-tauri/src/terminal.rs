@@ -1,4 +1,4 @@
-//! Terminales integradas: `ssh -t servidor` o `docker exec -it` en un contenedor, sobre una
+//! Terminales integradas: `ssh -tt servidor` o `docker exec -it` en un contenedor, sobre una
 //! pseudoconsola (ConPTY en Windows). La salida viaja a xterm.js por un canal IPC.
 
 use base64::Engine;
@@ -23,8 +23,7 @@ pub enum TermEvent {
     Exit { code: Option<u32> },
 }
 
-/// Generación de cada sesión: al reconectar se reutiliza el id y el hilo de la sesión vieja
-/// no debe borrar la nueva.
+/// Distingue las sesiones si una apertura reemplaza otra con el mismo id.
 static GEN: AtomicU64 = AtomicU64::new(0);
 
 struct Session {
@@ -61,7 +60,8 @@ pub fn term_open(
         return Err(Error::validation(ssh::INVALID_TARGET));
     }
     let mut cmd = CommandBuilder::new("ssh");
-    cmd.arg("-t");
+    // Solicita una PTY remota aunque OpenSSH no detecte la pseudoconsola local.
+    cmd.arg("-tt");
     cmd.args(ssh::base_args());
     cmd.arg(&target);
     if let Some(c) = container.as_deref().filter(|c| !c.is_empty()) {
