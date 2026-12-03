@@ -3,7 +3,7 @@
 //! - `homelab://open/<id o nombre>`: abre una app del inicio
 //! - `homelab://search`: buscador global
 //! - `homelab://terminal[/<contenedor>]`: terminal del servidor o de un contenedor
-//! - `homelab://home|projects|discovery|docker|settings`: ir a una página
+//! - `homelab://home|files|projects|discovery|docker|settings`: ir a una página
 //! - `homelab://url?u=<https://…>`: abrir una URL en una pestaña
 //!
 //! A propósito no hay acciones que cambien nada (reiniciar, parar…): cualquier web podría lanzarlas.
@@ -96,7 +96,7 @@ pub fn handle(app: &AppHandle, url: &Url) {
         }
         "terminal" if arg.is_empty() => send_cmd(app, json!({ "type": "terminal" })),
         "terminal" => send_cmd(app, json!({ "type": "terminal", "container": arg })),
-        "home" | "projects" | "discovery" | "docker" | "settings" => {
+        "home" | "files" | "projects" | "discovery" | "docker" | "settings" => {
             send_cmd(app, json!({ "type": "view", "view": action }))
         }
         "url" => {

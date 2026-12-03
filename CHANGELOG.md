@@ -8,6 +8,22 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+### Añadido
+
+- **Archivos.** Nueva pestaña junto a Apps (siempre visible; con «Herramientas de servidor» se suman Proyectos y
+  Contenedores) para ver las carpetas de tu usuario en el servidor: miniaturas de fotos, vista grande con flechas,
+  subir arrastrando, descargar a Descargas, crear carpetas, cambiar nombres y una papelera con «Deshacer»,
+  «Restaurar» y «Vaciar papelera». Solo se ve tu carpeta personal, nunca las del sistema ni las ocultas.
+- **Widget «Enviar al servidor».** Sueltas fotos, vídeos o documentos (o los eliges) y se copian a una carpeta del
+  servidor («Compartido» por defecto, se cambia en Ajustes › Archivos) con su barra de progreso. Al terminar,
+  «Ver en Archivos» abre esa carpeta con lo nuevo marcado. Si se corta la conexión, se reenvía solo lo que faltó.
+- **Editor de proyectos en Archivos.** Las carpetas que son proyectos (package.json, Dockerfile, requirements.txt,
+  go.mod, Cargo.toml…) se ven con unas líneas de código y su tipo («Web · Vite + React», «API · Node»). Al abrirlas
+  sale un editor con árbol de archivos, pestañas y números de línea; los archivos de texto sueltos se abren en el
+  mismo editor. No guarda solo: punto de «sin guardar», Guardar o Ctrl+S, y «¿Guardar los cambios?» al cerrar o
+  salir. Si alguien cambió el archivo en el servidor mientras tanto, avisa en vez de pisarlo. «Terminal» abre una
+  terminal del servidor ya dentro de la carpeta del proyecto.
+
 ## [0.3.0] - 2026-12-02
 
 ### Añadido

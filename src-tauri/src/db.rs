@@ -136,6 +136,8 @@ pub struct Settings {
     pub notify_down: bool,
     /// Avisar cuando termina un despliegue de un proyecto (bien o mal).
     pub notify_deploy: bool,
+    /// Carpeta del servidor, relativa a la personal, donde se guarda lo que se envía.
+    pub upload_dir: String,
 }
 
 impl Default for Settings {
@@ -156,6 +158,7 @@ impl Default for Settings {
             global_hotkey: defaults::GLOBAL_HOTKEY.into(),
             notify_down: true,
             notify_deploy: true,
+            upload_dir: defaults::UPLOAD_DIR.into(),
         }
     }
 }

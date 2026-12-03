@@ -68,6 +68,56 @@ export interface Settings {
   /** Avisar si una app deja de responder o un contenedor se cae. */
   notifyDown: boolean;
   notifyDeploy: boolean;
+  /** Carpeta del servidor (relativa a la personal) donde se guarda lo que se envía. */
+  uploadDir: string;
+}
+
+/** Un archivo o carpeta del servidor. */
+export interface FileEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  mtime: number;
+  /** Si la carpeta parece un proyecto de código. */
+  project?: ProjectInfo;
+}
+
+export interface ProjectInfo {
+  /** «Web · Vite + React», «API · Node», «Python»… */
+  kind: string;
+  /** Unas líneas de un archivo principal. */
+  snippet: string;
+}
+
+export interface TreeNode {
+  /** Relativa a la carpeta del proyecto. */
+  path: string;
+  dir: boolean;
+  size: number;
+}
+
+export interface TextFile {
+  /** null si no es texto. */
+  text: string | null;
+  /** Huella de lo leído, para no pisar cambios hechos en el servidor. */
+  hash: string;
+  size: number;
+}
+
+export interface FileListing {
+  entries: FileEntry[];
+  /** Elementos en la papelera. */
+  trash: number;
+}
+
+export interface TrashItem {
+  id: string;
+  /** Dónde estaba, relativo a la carpeta personal. */
+  origin: string;
+  name: string;
+  dir: boolean;
+  size: number;
+  deleted: number;
 }
 
 export interface UpdateInfo {
@@ -109,7 +159,7 @@ export type HubCmd =
   | { type: "openApp"; id: number }
   | { type: "openUrl"; url: string }
   | { type: "openTab"; url: string; title: string; appId: number | null }
-  | { type: "view"; view: "home" | "projects" | "discovery" | "docker" | "settings" }
+  | { type: "view"; view: "home" | "files" | "projects" | "discovery" | "docker" | "settings" }
   | { type: "terminal"; container?: string }
   | { type: "palette" };
 
@@ -285,8 +335,9 @@ export const api = {
   tabNav: (label: string, action: "back" | "forward" | "reload") => invoke<void>("tab_nav", { label, action }),
   tabFind: (label: string, text: string, back = false) => invoke<void>("tab_find", { label, text, back }),
   uiFocus: () => invoke<void>("ui_focus"),
-  termOpen: (id: string, container: string | null, cols: number, rows: number, onEvent: Channel<TermEvent>) =>
-    invoke<void>("term_open", { id, container, cols, rows, onEvent }),
+  /** `cwd`: carpeta (relativa a la personal) donde empieza la terminal del servidor. */
+  termOpen: (id: string, container: string | null, cwd: string | null, cols: number, rows: number, onEvent: Channel<TermEvent>) =>
+    invoke<void>("term_open", { id, container, cwd, cols, rows, onEvent }),
   termWrite: (id: string, data: string) => invoke<void>("term_write", { id, data }),
   termResize: (id: string, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
   termClose: (id: string) => invoke<void>("term_close", { id }),
@@ -296,6 +347,29 @@ export const api = {
   /** La interfaz ya escucha; devuelve las órdenes que llegaron antes (enlaces homelab://, notificaciones…). */
   uiReady: () => invoke<HubCmd[]>("ui_ready"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  /* Archivos del servidor: las rutas son relativas a la carpeta personal ("" = la propia carpeta). */
+  filesList: (path: string) => invoke<FileListing>("files_list", { path }),
+  filesMkdir: (path: string, name: string) => invoke<void>("files_mkdir", { path, name }),
+  filesRename: (path: string, name: string) => invoke<void>("files_rename", { path, name }),
+  /** Devuelve los ids de la papelera de lo movido (para deshacer). */
+  filesTrash: (paths: string[]) => invoke<string[]>("files_trash", { paths }),
+  filesTrashList: () => invoke<TrashItem[]>("files_trash_list"),
+  filesRestore: (id: string) => invoke<void>("files_restore", { id }),
+  filesDelete: (ids: string[]) => invoke<void>("files_delete", { ids }),
+  filesEmptyTrash: () => invoke<void>("files_empty_trash"),
+  /** Contenido de un archivo pequeño (para verlo); los grandes dan error. */
+  filesRead: (path: string) => invoke<ArrayBuffer>("files_read", { path }),
+  filesTree: (path: string) => invoke<{ nodes: TreeNode[]; truncated: boolean }>("files_tree", { path }),
+  filesOpenText: (path: string) => invoke<TextFile>("files_open_text", { path }),
+  /** Guarda; con `expected`, falla (isChanged) si alguien lo cambió en el servidor. Devuelve la huella nueva. */
+  filesSaveText: (path: string, text: string, expected: string | null) => invoke<string>("files_save_text", { path, text, expected }),
+  /** Baja archivos a la carpeta Descargas; devuelve dónde quedó cada uno. */
+  filesDownload: (paths: string[]) => invoke<string[]>("files_download", { paths }),
+  filesUploadStart: (id: string, dir: string, name: string) => invoke<void>("files_upload_start", { id, dir, name }),
+  filesUploadChunk: (id: string, data: ArrayBuffer) => invoke<void>("files_upload_chunk", data, { headers: { "x-upload-id": id } }),
+  /** Devuelve el nombre con el que quedó en el servidor (p. ej. «foto (2).jpg»). */
+  filesUploadFinish: (id: string) => invoke<string>("files_upload_finish", { id }),
+  filesUploadCancel: (id: string) => invoke<void>("files_upload_cancel", { id }),
   serverInfo: () => invoke<ServerInfo>("server_info"),
   serverReboot: () => invoke<void>("server_reboot"),
   updateInstall: () => invoke<void>("update_install"),
@@ -333,3 +407,7 @@ export function hostLabel(url: string): string {
 /** Error del backend cuando la carpeta de despliegue del servidor aún no está preparada. */
 const NOT_READY = "SERVIDOR_SIN_PREPARAR";
 export const isNotReady = (e: unknown) => errorText(e).startsWith(NOT_READY);
+
+/** Error del backend al guardar un archivo que alguien cambió en el servidor desde que se abrió. */
+const CHANGED = "CAMBIADO_EN_EL_SERVIDOR";
+export const isChanged = (e: unknown) => errorText(e).startsWith(CHANGED);
