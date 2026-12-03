@@ -34,6 +34,22 @@ jobs:
 
       - run: npm ci
 
+      - name: Preparar notas de la versión
+        id: notes
+        shell: pwsh
+        run: |
+          $version = [regex]::Escape($env:GITHUB_REF_NAME.Substring(1))
+          $changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
+          $section = [regex]::Match($changelog, "(?ms)^## \[$version\][^\r\n]*\r?\n(.*?)(?=^## |\z)")
+          $delimiter = [guid]::NewGuid().ToString()
+          Add-Content $env:GITHUB_OUTPUT -Encoding utf8 -Value @(
+            "body<<$delimiter"
+            'Descarga el instalador .exe o .msi. Si ya tienes el hub instalado, puedes actualizar desde **Ajustes → Actualizaciones**.'
+            ''
+            $section.Groups[1].Value.Trim()
+            $delimiter
+          )
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,7 +58,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Homelab Hub ${{ github.ref_name }}
-          releaseBody: Descarga el instalador .exe (o .msi). Si ya tienes el hub instalado, se actualizará solo.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
