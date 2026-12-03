@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { IconX } from "@tabler/icons-react";
 import { useHub } from "../lib/store";
 
@@ -13,6 +13,9 @@ function useOverlay(open: boolean) {
   }, [open, push, pop]);
 }
 
+/** Modales abiertos, del de abajo al de arriba: Escape solo cierra el de arriba. */
+const stack: object[] = [];
+
 export function Modal({
   title,
   onClose,
@@ -25,11 +28,18 @@ export function Modal({
   width?: number;
 }) {
   useOverlay(true);
+  const me = useRef({}).current;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    stack.push(me);
+    return () => {
+      stack.splice(stack.indexOf(me), 1);
+    };
+  }, [me]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && stack[stack.length - 1] === me && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, me]);
   return (
     <div className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/55 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div

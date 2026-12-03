@@ -223,6 +223,7 @@ async fn docker_candidates(
                     container: Some(owner.name.clone()),
                     image: Some(owner.image.clone()),
                     is_new: false,
+                    ..Default::default()
                 },
                 device: host.to_string(),
                 html: w.html,
@@ -251,6 +252,7 @@ fn scan_candidate(t: &scanner::Target, port: u16, w: enrich::WebInfo) -> Candida
             container: None,
             image: None,
             is_new: false,
+            ..Default::default()
         },
         device: t.label.clone(),
         html: w.html,

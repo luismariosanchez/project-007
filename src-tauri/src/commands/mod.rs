@@ -5,6 +5,7 @@ pub mod desktop;
 pub mod discovery;
 pub mod docker;
 pub mod projects;
+pub mod server;
 pub mod settings;
 
 use crate::{
@@ -24,6 +25,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         apps::add_container_app,
         apps::restore_app,
         apps::update_app,
+        apps::refresh_icon,
+        apps::fetch_image,
         apps::delete_app,
         apps::reorder_apps,
         apps::mark_seen,
@@ -44,6 +47,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         docker::docker_action,
         docker::docker_logs,
         docker::docker_stats,
+        server::server_info,
+        server::server_reboot,
         projects::projects_status,
         projects::project_template,
         projects::github_repo_info,
