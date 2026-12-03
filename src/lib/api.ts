@@ -7,6 +7,11 @@ export interface AppEntry {
   origin: string;
   iconKey: string | null;
   iconData: string | null;
+  /** null = automático; "symbol" = símbolo + color; "image" = imagen subida. */
+  iconMode: "symbol" | "image" | null;
+  iconColor: string | null;
+  /** Fondo de la imagen: "white", "dark" o "none". */
+  iconBg: string | null;
   category: string;
   source: "manual" | "scan" | "docker" | string;
   host: string | null;
@@ -28,7 +33,12 @@ export interface AppPatch {
   name?: string;
   url?: string;
   category?: string;
+  /** En los campos de icono, "" borra el valor. */
   iconKey?: string;
+  iconData?: string;
+  iconMode?: "symbol" | "image" | "";
+  iconColor?: string;
+  iconBg?: string;
   pinned?: boolean;
 }
 
@@ -65,6 +75,24 @@ export interface UpdateInfo {
   version: string;
   notes: string | null;
   date: string | null;
+}
+
+export interface Disk {
+  mount: string;
+  size: number;
+  used: number;
+}
+
+/** Estado del servidor leído por SSH. */
+export interface ServerInfo {
+  host: string;
+  uptimeSec: number;
+  cpu: number | null;
+  memTotal: number;
+  memUsed: number;
+  temp: number | null;
+  disks: Disk[];
+  rebootRequired: boolean;
 }
 
 export type TermEvent = { t: "data"; d: string } | { t: "exit"; code: number | null };
@@ -206,6 +234,10 @@ export const api = {
   /** Pone en Apps una app conocida (la web de un proyecto, o una recién quitada para deshacer). */
   restoreApp: (newApp: NewApp) => invoke<AppEntry>("restore_app", { newApp }),
   updateApp: (id: number, patch: AppPatch) => invoke<void>("update_app", { id, patch }),
+  /** Vuelve a buscar el icono en la web de la app; devuelve si encontró uno. */
+  refreshIcon: (id: number) => invoke<boolean>("refresh_icon", { id }),
+  /** Descarga una imagen desde una dirección y la devuelve como data URL. */
+  fetchImage: (url: string) => invoke<string>("fetch_image", { url }),
   deleteApp: (id: number) => invoke<void>("delete_app", { id }),
   reorderApps: (ids: number[]) => invoke<void>("reorder_apps", { ids }),
   markSeen: () => invoke<void>("mark_seen"),
@@ -264,6 +296,8 @@ export const api = {
   /** La interfaz ya escucha; devuelve las órdenes que llegaron antes (enlaces homelab://, notificaciones…). */
   uiReady: () => invoke<HubCmd[]>("ui_ready"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  serverInfo: () => invoke<ServerInfo>("server_info"),
+  serverReboot: () => invoke<void>("server_reboot"),
   updateInstall: () => invoke<void>("update_install"),
   autostartGet: () => invoke<boolean>("autostart_get"),
   autostartSet: (enabled: boolean) => invoke<void>("autostart_set", { enabled }),

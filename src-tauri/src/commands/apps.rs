@@ -105,6 +105,63 @@ pub fn update_app(app: AppHandle, state: State<AppState>, id: i64, patch: AppPat
     Ok(())
 }
 
+/// «Volver a buscar» el icono de la propia web: deja el icono en automático con lo que encuentre.
+#[tauri::command]
+pub async fn refresh_icon(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<bool> {
+    let url = db::get(&state.db.lock(), id)?
+        .ok_or_else(|| Error::validation("La app ya no existe"))?
+        .url;
+    let client = util::http_client(defaults::HTTP_TIMEOUT_SEC);
+    let html = match client.get(url.trim()).send().await {
+        Ok(resp) => resp.text().await.unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    let icon = enrich::fetch_icon(&client, url.trim(), &html).await;
+    let found = icon.is_some();
+    let patch = AppPatch {
+        icon_data: Some(icon.unwrap_or_default()),
+        icon_mode: Some(String::new()),
+        ..Default::default()
+    };
+    db::update(&state.db.lock(), id, &patch)?;
+    let _ = app.emit("apps-changed", ());
+    Ok(found)
+}
+
+/// Descarga una imagen pegada como dirección y la devuelve como data URL (la interfaz la recorta).
+#[tauri::command]
+pub async fn fetch_image(url: String) -> Result<String> {
+    use base64::Engine;
+    let u = util::web_url(&url)?;
+    let resp = util::http_client(defaults::HTTP_TIMEOUT_SEC)
+        .get(u)
+        .send()
+        .await
+        .map_err(|_| Error::validation("No se pudo descargar la imagen"))?;
+    if !resp.status().is_success() {
+        return Err(Error::validation("No se pudo descargar la imagen"));
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !ct.starts_with("image/") {
+        return Err(Error::validation("Esa dirección no es una imagen"));
+    }
+    let bytes = resp.bytes().await.map_err(|_| Error::validation("No se pudo descargar la imagen"))?;
+    if bytes.len() > 5_000_000 {
+        return Err(Error::validation("La imagen pesa más de 5 MB"));
+    }
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{ct};base64,{b64}"))
+}
+
 #[tauri::command]
 pub fn delete_app(app: AppHandle, state: State<AppState>, id: i64) -> Result<()> {
     db::delete(&state.db.lock(), id)?;

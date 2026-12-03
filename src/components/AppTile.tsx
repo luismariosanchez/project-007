@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { IconEdit, IconExternalLink, IconEyeOff, IconPlayerPlay, IconStar, IconStarOff } from "@tabler/icons-react";
+import { IconEdit, IconExternalLink, IconEyeOff, IconPhoto, IconPlayerPlay, IconStar, IconStarOff } from "@tabler/icons-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorText, type AppEntry } from "../lib/api";
 import { AppIcon } from "../lib/icons";
@@ -10,8 +10,8 @@ import { askConfirm } from "./Confirm";
 
 const MENU_W = 224;
 
-/** Icono de app en la cuadrícula del inicio: clic para abrir, clic derecho para el menú, arrastrar para ordenar. */
-export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) => void }) {
+/** Icono de app en la tira del inicio: clic para abrir, clic derecho para el menú, arrastrar para ordenar. */
+export function AppTile({ app, onEdit, onIcon }: { app: AppEntry; onEdit: (a: AppEntry) => void; onIcon: (a: AppEntry) => void }) {
   const status = useHub((s) => s.status[String(app.id)]);
   const isOpen = useHub((s) => s.openWindows.includes(app.id) || s.tabs.some((t) => t.appId === app.id));
   const openApp = useHub((s) => s.openApp);
@@ -83,24 +83,24 @@ export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) 
           // Con teclado (tecla Menú) no hay coordenadas: el menú sale bajo el icono.
           const x = e.clientX || r.left + r.width / 2;
           const y = e.clientY || r.bottom;
-          setMenu({ x: Math.min(x, window.innerWidth - MENU_W - 8), y: Math.min(y, window.innerHeight - 220) });
+          setMenu({ x: Math.min(x, window.innerWidth - MENU_W - 8), y: Math.min(y, window.innerHeight - 270) });
         }}
         aria-label={`${app.name}${down ? ", sin conexión" : ""}${isOpen ? ", abierta" : ""}`}
         title={app.name}
-        className={`flex w-full flex-col items-center gap-2 rounded-[14px] px-1 pb-2 pt-2.5 transition-colors hover:bg-hover ${
-          menu || isDragging ? "bg-hover" : ""
+        className={`flex w-full flex-col items-center gap-1.5 rounded-[14px] px-1 pb-1.5 pt-2 transition-colors hover:bg-line/60 ${
+          menu || isDragging ? "bg-line/60" : ""
         } ${isDragging ? "shadow-pop" : ""}`}
       >
         <span className="relative">
           <span className={`block ${down ? "opacity-45 grayscale" : ""} ${justAdded ? "animate-tile-in rounded-[15px]" : ""}`}>
-            <AppIcon app={app} size={60} solid />
+            <AppIcon app={app} size={52} solid />
           </span>
-          {down && <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-bg bg-bad" aria-hidden="true" />}
+          {down && <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-hover bg-bad" aria-hidden="true" />}
           {(app.isNew || justAdded) && !down && (
-            <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-bg bg-accent" aria-hidden="true" />
+            <span className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-hover bg-accent" aria-hidden="true" />
           )}
         </span>
-        <span className="max-w-full truncate text-[12.5px] font-medium">{app.name}</span>
+        <span className="max-w-full truncate text-[12px] font-medium">{app.name}</span>
         {down && <span className="-mt-1.5 text-[11px] font-semibold text-bad">Sin conexión</span>}
         {isOpen && !down && <span className="-mt-1 size-1 rounded-full bg-faint" aria-hidden="true" />}
       </button>
@@ -132,16 +132,25 @@ export function AppTile({ app, onEdit }: { app: AppEntry; onEdit: (a: AppEntry) 
             label={app.pinned ? "Quitar de favoritas" : "Añadir a favoritas"}
             onClick={() => act(() => api.updateApp(app.id, { pinned: !app.pinned }))}
           />
+          <div className="mx-1.5 my-1 h-px bg-line" />
+          <MenuItem
+            icon={<IconPhoto size={15} />}
+            label="Cambiar icono…"
+            onClick={() => {
+              setMenu(null);
+              onIcon(app);
+            }}
+          />
           <MenuItem
             icon={<IconEdit size={15} />}
-            label="Cambiar nombre o icono…"
+            label="Nombre y etiqueta…"
             onClick={() => {
               setMenu(null);
               onEdit(app);
             }}
           />
           <div className="mx-1.5 my-1 h-px bg-line" />
-          <MenuItem icon={<IconEyeOff size={15} />} label="Ocultar del inicio" danger onClick={hide} />
+          <MenuItem icon={<IconEyeOff size={15} />} label="Ocultar" danger onClick={hide} />
         </div>
       )}
     </div>

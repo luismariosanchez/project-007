@@ -37,7 +37,16 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 /// Migraciones en orden: la posición + 1 es el `user_version` que deja cada una.
 /// Para cambiar el esquema se añade una al final (p. ej. `"ALTER TABLE apps ADD COLUMN x TEXT;"`);
 /// nunca se edita una que ya se haya publicado.
-const MIGRATIONS: &[&str] = &[SCHEMA];
+const MIGRATIONS: &[&str] = &[
+    SCHEMA,
+    // 2: icono elegido por el usuario (modo, color del símbolo y fondo de la imagen).
+    "ALTER TABLE apps ADD COLUMN icon_mode TEXT;
+     ALTER TABLE apps ADD COLUMN icon_color TEXT;
+     ALTER TABLE apps ADD COLUMN icon_bg TEXT;",
+];
+
+/// Tamaño máximo de una imagen de icono guardada (data URL).
+pub const MAX_ICON_DATA: usize = 400_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +57,12 @@ pub struct AppEntry {
     pub origin: String,
     pub icon_key: Option<String>,
     pub icon_data: Option<String>,
+    /// Cómo se dibuja el icono: `None` = automático (imagen de la web, símbolo o inicial),
+    /// `"symbol"` = símbolo + color, `"image"` = imagen subida por el usuario.
+    pub icon_mode: Option<String>,
+    pub icon_color: Option<String>,
+    /// Fondo de la imagen: `"white"`, `"dark"` o `"none"`.
+    pub icon_bg: Option<String>,
     pub category: String,
     pub source: String,
     pub host: Option<String>,
@@ -68,6 +83,9 @@ pub struct NewApp {
     pub url: String,
     pub icon_key: Option<String>,
     pub icon_data: Option<String>,
+    pub icon_mode: Option<String>,
+    pub icon_color: Option<String>,
+    pub icon_bg: Option<String>,
     pub category: String,
     pub source: String,
     pub host: Option<String>,
@@ -83,7 +101,12 @@ pub struct AppPatch {
     pub name: Option<String>,
     pub url: Option<String>,
     pub category: Option<String>,
+    /// En los campos de icono, una cadena vacía borra el valor.
     pub icon_key: Option<String>,
+    pub icon_data: Option<String>,
+    pub icon_mode: Option<String>,
+    pub icon_color: Option<String>,
+    pub icon_bg: Option<String>,
     pub pinned: Option<bool>,
 }
 
@@ -182,10 +205,13 @@ fn row_to_app(r: &Row) -> rusqlite::Result<AppEntry> {
         pinned: r.get::<_, i64>(13)? != 0,
         sort: r.get(14)?,
         created_at: r.get(15)?,
+        icon_mode: r.get(16)?,
+        icon_color: r.get(17)?,
+        icon_bg: r.get(18)?,
     })
 }
 
-const COLS: &str = "id,name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at";
+const COLS: &str = "id,name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at,icon_mode,icon_color,icon_bg";
 
 pub fn list(c: &Connection) -> rusqlite::Result<Vec<AppEntry>> {
     let mut st = c.prepare(&format!("SELECT {COLS} FROM apps ORDER BY sort, id"))?;
@@ -213,8 +239,8 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64> {
     let sort: i64 = c
         .query_row("SELECT COALESCE(MAX(sort),0)+1 FROM apps", [], |r| r.get(0))?;
     c.execute(
-        "INSERT INTO apps(name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13,?14)",
+        "INSERT INTO apps(name,url,origin,icon_key,icon_data,category,source,host,port,container,image,is_new,pinned,sort,created_at,icon_mode,icon_color,icon_bg)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13,?14,?15,?16,?17)",
         params![
             a.name.trim(),
             a.url.trim(),
@@ -229,7 +255,10 @@ pub fn insert(c: &Connection, a: &NewApp) -> Result<i64> {
             a.image,
             a.is_new as i64,
             sort,
-            now()
+            now(),
+            a.icon_mode,
+            a.icon_color,
+            a.icon_bg
         ],
     )?;
     Ok(c.last_insert_rowid())
@@ -250,8 +279,26 @@ pub fn update(c: &Connection, id: i64, p: &AppPatch) -> Result<()> {
     if let Some(v) = &p.category {
         c.execute("UPDATE apps SET category=?1 WHERE id=?2", params![v.trim(), id])?;
     }
-    if let Some(v) = &p.icon_key {
-        c.execute("UPDATE apps SET icon_key=?1 WHERE id=?2", params![v, id])?;
+    if let Some(v) = &p.icon_data {
+        if v.len() > MAX_ICON_DATA {
+            return Err(Error::validation("La imagen es demasiado grande"));
+        }
+        if !v.is_empty() && !v.starts_with("data:image/") {
+            return Err(Error::validation("La imagen no es válida"));
+        }
+    }
+    let icon_fields = [
+        ("icon_key", &p.icon_key),
+        ("icon_data", &p.icon_data),
+        ("icon_mode", &p.icon_mode),
+        ("icon_color", &p.icon_color),
+        ("icon_bg", &p.icon_bg),
+    ];
+    for (col, v) in icon_fields {
+        if let Some(v) = v {
+            let v = Some(v.trim()).filter(|s| !s.is_empty());
+            c.execute(&format!("UPDATE apps SET {col}=?1 WHERE id=?2"), params![v, id])?;
+        }
     }
     if let Some(v) = p.pinned {
         c.execute("UPDATE apps SET pinned=?1 WHERE id=?2", params![v as i64, id])?;
@@ -369,6 +416,9 @@ pub fn export_config(c: &Connection, settings: Settings) -> Result<ConfigExport>
                 url: a.url,
                 icon_key: a.icon_key,
                 icon_data: a.icon_data,
+                icon_mode: a.icon_mode,
+                icon_color: a.icon_color,
+                icon_bg: a.icon_bg,
                 category: a.category,
                 source: a.source,
                 host: a.host,
@@ -427,6 +477,28 @@ mod tests {
         // Volver a abrir no repite nada.
         migrate(&mut c).unwrap();
         assert_eq!(user_version(&c), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn icon_choice_is_saved_and_cleared() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&mut c).unwrap();
+        let id = insert(&c, &NewApp { name: "A".into(), url: "http://a:1".into(), ..Default::default() }).unwrap();
+        let set = AppPatch {
+            icon_mode: Some("symbol".into()),
+            icon_key: Some("book".into()),
+            icon_color: Some("#1f6fe0".into()),
+            ..Default::default()
+        };
+        update(&c, id, &set).unwrap();
+        let a = get(&c, id).unwrap().unwrap();
+        assert_eq!((a.icon_mode.as_deref(), a.icon_key.as_deref(), a.icon_color.as_deref()), (Some("symbol"), Some("book"), Some("#1f6fe0")));
+        // Cadena vacía = borrar; lo que no viene en el parche no cambia.
+        update(&c, id, &AppPatch { icon_mode: Some(String::new()), ..Default::default() }).unwrap();
+        let a = get(&c, id).unwrap().unwrap();
+        assert_eq!((a.icon_mode, a.icon_key.as_deref()), (None, Some("book")));
+        // Solo se aceptan imágenes en data URL.
+        assert!(update(&c, id, &AppPatch { icon_data: Some("http://x/y.png".into()), ..Default::default() }).is_err());
     }
 
     #[test]

@@ -74,7 +74,11 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     window.add_child(
-        WebviewBuilder::new(UI_LABEL, WebviewUrl::default()).auto_resize(),
+        // Sin el manejador nativo de arrastre, la interfaz recibe los archivos que se sueltan
+        // (p. ej. una imagen en «Cambiar icono»).
+        WebviewBuilder::new(UI_LABEL, WebviewUrl::default())
+            .auto_resize()
+            .disable_drag_drop_handler(),
         LogicalPosition::new(0.0, 0.0),
         size,
     )?;

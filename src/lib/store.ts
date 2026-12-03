@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, errorText, type AppEntry, type AppStatus, type HubCmd, type Report } from "./api";
 import { readTheme, writeTheme, type Theme } from "./theme";
 import { pushRecent } from "./recent";
+import { recordStatus } from "./history";
 
 export const VIEW_LABELS = {
   home: "Apps",
@@ -195,7 +196,10 @@ export const useHub = create<State>((set, get) => ({
   resetProjectLog: (name) =>
     set((s) => ({ projectLogs: { ...s.projectLogs, [name]: [] }, projectDone: { ...s.projectDone, [name]: undefined } })),
   setProjectDone: (name, ok) => set((s) => ({ projectDone: { ...s.projectDone, [name]: ok } })),
-  setStatus: (status) => set({ status }),
+  setStatus: (status) => {
+    recordStatus(status);
+    set({ status });
+  },
   setView: (view) => set({ view, active: "home" }),
   setTheme: (theme) => {
     writeTheme(theme);
