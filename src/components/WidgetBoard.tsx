@@ -22,6 +22,7 @@ import {
   IconPlus,
   IconPower,
   IconQrcode,
+  IconUpload,
   IconServer,
   IconX,
 } from "@tabler/icons-react";
@@ -31,6 +32,7 @@ import { Modal } from "./Modal";
 import { LinksWidget, RecentWidget, StatusWidget, TodayWidget, TodoWidget, type WidgetProps, type WidgetSize } from "./Widgets";
 import { ActionsWidget, ContainersWidget, NotesWidget, QrWidget } from "./WidgetsMore";
 import { NewsWidget, ServerActionsWidget, ServerWidget, StorageWidget, UptimeWidget } from "./WidgetsServer";
+import { SendWidget } from "./WidgetsFiles";
 
 /* ---------- Registro ---------- */
 
@@ -59,6 +61,7 @@ export const WIDGETS: WidgetDef[] = [
   { id: "notes", label: "Notas", hint: "Un papel para apuntar lo que sea", group: "all", icon: <IconNote {...I} />, color: "#C99A06", sizes: ["s", "m", "l"], size: "s", Component: NotesWidget },
   { id: "actions", label: "Acciones rápidas", hint: "Añadir una web, buscar apps, comprobarlas…", group: "all", icon: <IconBolt {...I} />, color: "#0F8A8A", sizes: ["s", "m", "l"], size: "s", Component: ActionsWidget },
   { id: "qr", label: "Abrir en el móvil", hint: "Un código QR para abrir una app en el navegador del móvil", group: "all", icon: <IconQrcode {...I} />, color: "#3F4A5A", sizes: ["s", "m", "l"], size: "s", Component: QrWidget },
+  { id: "send", label: "Enviar al servidor", hint: "Suelta fotos, vídeos o documentos y se guardan en tu servidor", group: "all", icon: <IconUpload {...I} />, color: "#1F6FE0", sizes: ["s", "m", "l"], size: "m", Component: SendWidget },
   { id: "news", label: "Novedades", hint: "Apps nuevas, actualizaciones y lo que falle, con su botón para arreglarlo", group: "server", icon: <IconBell {...I} />, color: "#1F6FE0", sizes: ["s", "m", "l"], size: "m", Component: NewsWidget },
   { id: "server", label: "Mi servidor", hint: "Procesador, memoria, disco y temperatura", group: "server", icon: <IconServer {...I} />, color: "#4B5563", sizes: ["s", "m", "l"], size: "m", Component: ServerWidget },
   { id: "uptime", label: "Últimas 24 horas", hint: "Si cada app ha fallado alguna hora del último día", group: "server", icon: <IconActivity {...I} />, color: "#2E8F55", sizes: ["s", "m", "l"], size: "m", Component: UptimeWidget },
@@ -83,7 +86,7 @@ export interface Placed {
 }
 
 const LAYOUT_KEY = "homelab-hub.home-layout";
-const DEFAULT_LAYOUT: Placed[] = ["status", "today", "recent", "todo", "links"].map((id) => ({ id, size: BY_ID.get(id)!.size }));
+const DEFAULT_LAYOUT: Placed[] = ["status", "today", "recent", "send", "todo", "links"].map((id) => ({ id, size: BY_ID.get(id)!.size }));
 
 /** La primera vez se respeta lo que se eligió con el selector antiguo (solo encendido/apagado). */
 function initialLayout(): Placed[] {

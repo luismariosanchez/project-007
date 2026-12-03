@@ -97,7 +97,7 @@ function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
     };
     setEnded(null);
     term.writeln(`\x1b[2mConectando ${tab.container ? `con el contenedor ${tab.container}` : "con el servidor"}…\x1b[0m`);
-    api.termOpen(id, tab.container ?? null, term.cols, term.rows, channel).catch((e) => {
+    api.termOpen(id, tab.container ?? null, tab.cwd ?? null, term.cols, term.rows, channel).catch((e) => {
       setEnded(errorText(e));
       term.writeln(`\r\n\x1b[31m${errorText(e)}\x1b[0m`);
     });

@@ -13,6 +13,7 @@ import { Home } from "./pages/Home";
 import { Projects } from "./pages/Projects";
 import { Discovery } from "./pages/Discovery";
 import { Docker } from "./pages/Docker";
+import { Files } from "./pages/Files";
 import { SettingsPage } from "./pages/Settings";
 
 export default function App() {
@@ -118,6 +119,7 @@ export default function App() {
           {active === "home" ? (
             <div key={view} className="absolute inset-0 animate-fade-in overflow-auto">
               {view === "home" && <Home />}
+              {view === "files" && <Files />}
               {view === "projects" && <Projects />}
               {view === "discovery" && <Discovery />}
               {view === "docker" && <Docker />}
