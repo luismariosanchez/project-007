@@ -73,6 +73,16 @@ const HASH_LEN: usize = 16;
 /// hace que se vuelva a subir, sin tener que subir ningún número a mano.
 static SCRIPT_HASH: LazyLock<String> = LazyLock::new(|| short_sha256(script().as_bytes()));
 
+/// Huellas de los deploy.sh que generaron versiones anteriores de la app. Un deploy.sh que coincide
+/// con una de ellas no lo ha tocado nadie, así que se actualiza solo; uno distinto (editado a mano
+/// o anterior a la app) solo se sustituye cuando lo pide el usuario.
+const OLD_DEPLOY_HASHES: &[&str] = &["ea17cf9d1e295a57", "1be3607e05395caf", "654006e5f1f27ece"];
+
+/// deploy.sh tal como queda escrito en el servidor (`printf '%s\n'` tras `$(cat)`).
+fn deploy_file() -> String {
+    format!("{}\n", deploy_script().trim_end_matches('\n'))
+}
+
 fn short_sha256(data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(data)
@@ -135,18 +145,40 @@ async fn ensure(srv: &Srv) -> Result<()> {
     let remote = ssh::ssh(
         &srv.target,
         &format!(
-            "test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; sha256sum {r} 2>/dev/null | cut -c1-{HASH_LEN}; true"
+            "test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; \
+             echo \"H $(sha256sum {r} 2>/dev/null | cut -c1-{HASH_LEN})\"; \
+             echo \"D $(sha256sum {d}/deploy.sh 2>/dev/null | cut -c1-{HASH_LEN})\"; true"
         ),
     )
     .await?;
     if remote.contains("NOINIT") {
         return Err(Error::NotReady(format!("no hay un entorno de despliegue en {d}")));
     }
-    if remote.trim() != *SCRIPT_HASH {
+    let field = |k: &str| {
+        remote
+            .lines()
+            .find_map(|l| l.strip_prefix(k))
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string()
+    };
+    if field("H ") != *SCRIPT_HASH {
         upload(srv).await?;
+    }
+    // deploy.sh generado por una versión anterior y sin tocar: se pone al día solo.
+    if OLD_DEPLOY_HASHES.contains(&field("D ").as_str()) {
+        let cmd = format!("{} update-deploy", srv.hubctl());
+        ssh::ssh_input(&srv.target, &cmd, Some(deploy_file().as_bytes()))
+            .await
+            .map_err(clean_err)?;
     }
     INSTALLED.lock().insert(srv.key());
     Ok(())
+}
+
+/// Sustituye el deploy.sh del servidor por el de la app (copia del anterior en backups/).
+pub async fn update_deploy_script(srv: &Srv) -> Result<String> {
+    hubctl(srv, &["update-deploy"], Some(deploy_file().as_bytes())).await
 }
 
 async fn hubctl(srv: &Srv, args: &[&str], input: Option<&[u8]>) -> Result<String> {
@@ -204,7 +236,10 @@ pub struct Project {
     pub has_env: bool,
     pub has_key: bool,
     pub has_dockerfile: bool,
+    /// Publicando ahora (desde la app, o el timer en el servidor).
     pub deploying: bool,
+    /// El timer publica cada commit nuevo (si no, solo se publica a mano).
+    pub auto: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -221,6 +256,8 @@ pub struct Status {
     pub next_port: u16,
     pub timer: String,
     pub templates: Vec<String>,
+    /// Lo que sabe hacer el deploy.sh del servidor (history, auto, check). Vacío = uno antiguo o propio.
+    pub deploy_features: Vec<String>,
     pub projects: Vec<Project>,
 }
 
@@ -241,7 +278,11 @@ pub fn parse_status(out: &str) -> Status {
                 s.timer_unit = f.get(2).copied().unwrap_or("").to_string();
             }
             Some("T") if f.len() >= 2 => s.templates.push(f[1].into()),
+            Some("F") if f.len() >= 2 => {
+                s.deploy_features = f[1].split(',').filter(|x| !x.is_empty()).map(String::from).collect()
+            }
             // P nombre repo rama modo sub pausado commit fecha asunto fallo estado puerto_ts env clave dockerfile
+            //   [auto publicando] (hubctl v3)
             Some("P") if f.len() >= 16 => {
                 let ts_port = f[12].parse::<u16>().ok();
                 s.projects.push(Project {
@@ -261,7 +302,8 @@ pub fn parse_status(out: &str) -> Status {
                     has_env: f[13] == "1",
                     has_key: f[14] == "1",
                     has_dockerfile: f[15] == "1",
-                    deploying: deploying.contains(f[1]),
+                    deploying: deploying.contains(f[1]) || f.get(17) == Some(&"1"),
+                    auto: f.get(16) != Some(&"0"),
                 });
             }
             _ => {}
@@ -315,6 +357,122 @@ pub async fn set_env(srv: &Srv, name: &str, content: &str) -> Result<String> {
 
 pub async fn timer_log(srv: &Srv) -> Result<String> {
     hubctl(srv, &["timer-log", "120"], None).await
+}
+
+// ---------- Historial de publicaciones ----------
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployStep {
+    /// pull | build | start | check
+    pub key: String,
+    pub secs: i64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployRecord {
+    /// Inicio (segundos Unix); identifica su registro completo.
+    pub start: i64,
+    pub duration: i64,
+    pub ok: bool,
+    pub commit: String,
+    pub subject: String,
+    /// auto (el timer, al subir cambios) | manual (desde la app)
+    pub trigger: String,
+    /// Paso en el que falló (vacío si fue bien).
+    pub fail_step: String,
+    pub steps: Vec<DeployStep>,
+}
+
+/// Líneas de history/NOMBRE.tsv → publicaciones, la más reciente primero.
+pub fn parse_history(out: &str) -> Vec<DeployRecord> {
+    let mut v: Vec<DeployRecord> = out
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() < 8 {
+                return None;
+            }
+            Some(DeployRecord {
+                start: f[0].trim().parse().ok()?,
+                duration: f[1].trim().parse().unwrap_or(0),
+                ok: f[2].trim() == "1",
+                commit: f[3].trim().into(),
+                subject: f[4].trim().into(),
+                trigger: f[5].trim().into(),
+                fail_step: f[6].trim().into(),
+                steps: f[7]
+                    .trim()
+                    .split(',')
+                    .filter_map(|s| {
+                        let (k, n) = s.split_once('=')?;
+                        Some(DeployStep { key: k.into(), secs: n.parse().unwrap_or(0) })
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    v.reverse();
+    v
+}
+
+pub async fn history(srv: &Srv, name: &str) -> Result<Vec<DeployRecord>> {
+    valid_name(name)?;
+    Ok(parse_history(&hubctl(srv, &["history", name, "30"], None).await?))
+}
+
+pub async fn history_log(srv: &Srv, name: &str, start: i64) -> Result<String> {
+    valid_name(name)?;
+    hubctl(srv, &["history-log", name, &start.to_string()], None).await
+}
+
+pub async fn set_auto(srv: &Srv, name: &str, on: bool) -> Result<String> {
+    valid_name(name)?;
+    hubctl(srv, &["set-auto", name, if on { "1" } else { "0" }], None).await
+}
+
+/// Elimina el proyecto del servidor y, si tenía clave de despliegue, la quita de GitHub.
+/// Devuelve lo que se hizo, línea a línea.
+pub async fn remove(srv: &Srv, name: &str, delete_data: bool) -> Result<String> {
+    valid_name(name)?;
+    if DEPLOYING.lock().contains(name) {
+        return Err("Espera a que termine la publicación en marcha".into());
+    }
+    let st = status(srv).await?;
+    let p = st
+        .projects
+        .iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| Error::validation(format!("No existe {name}")))?
+        .clone();
+    let mut out = hubctl(srv, &["remove", name, if delete_data { "1" } else { "0" }], None).await?;
+    if p.has_key {
+        out.push_str(&match remove_deploy_key(&p).await {
+            Ok(true) => "▸ Clave de despliegue quitada de GitHub\n".to_string(),
+            Ok(false) => String::new(),
+            Err(e) => format!("WARN No se pudo quitar la clave de despliegue de GitHub: {e}\n"),
+        });
+    }
+    Ok(out)
+}
+
+/// Borra en GitHub las claves que registró la app para este proyecto (título «… · NOMBRE (Homelab Hub)»).
+async fn remove_deploy_key(p: &Project) -> Result<bool> {
+    let (owner, repo) = parse_repo(&p.repo).ok_or("repositorio desconocido")?;
+    let full = format!("{owner}/{repo}");
+    let suffix = format!(" · {} (Homelab Hub)", p.name);
+    let keys: Value = serde_json::from_str(&gh(&["api", &format!("repos/{full}/keys")]).await?)?;
+    let mut removed = false;
+    for k in keys.as_array().into_iter().flatten() {
+        if k["title"].as_str().is_some_and(|t| t.ends_with(&suffix)) {
+            if let Some(id) = k["id"].as_i64() {
+                gh(&["api", "-X", "DELETE", &format!("repos/{full}/keys/{id}")]).await?;
+                removed = true;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 // ---------- GitHub (con `gh` del PC) ----------
@@ -642,6 +800,40 @@ P\tweb\tgit@github.com:u/web.git\tmain\tstatic\tdist\t0\t\t\t \t0\tstatic\t8443\
         // Se hashea lo que se sube: sin `\r`, aunque el checkout de Windows use CRLF.
         assert!(!script().contains('\r'));
         assert_eq!(*SCRIPT_HASH, short_sha256(script().as_bytes()));
+    }
+
+    #[test]
+    fn status_v3_fields() {
+        let out = "V\t3\nH\t\t192.168.1.10\nD\tactive\tweb-deploy\nF\thistory,auto,check\n\
+P\tweb\tgit@github.com:u/web.git\tmain\t3000\t.\t0\tabc\t1\tX\t0\trunning\t8443\t0\t0\t1\t0\t1\n";
+        let s = parse_status(out);
+        assert_eq!(s.deploy_features, vec!["history", "auto", "check"]);
+        assert!(!s.projects[0].auto && s.projects[0].deploying);
+        // Sin los campos nuevos (hubctl v2): publica solo y no está publicando.
+        let s = parse_status("P\tw\tr\tmain\tstatic\t.\t0\t\t\t \t0\tstatic\t\t0\t0\t0\n");
+        assert!(s.projects[0].auto && !s.projects[0].deploying && s.deploy_features.is_empty());
+    }
+
+    #[test]
+    fn history_parsing() {
+        let out = "100\t48\t1\tabc1234\tPrimero\tauto\t\tpull=2,build=35,start=9,check=2\n\
+200\t12\t0\tdef5678\tSegundo con\ttab\n\
+300\t5\t0\t\t\tmanual\tpull\tpull=5\n";
+        let h = parse_history(out);
+        assert_eq!(h.len(), 2, "la línea incompleta se ignora");
+        assert_eq!(h[0].start, 300);
+        assert_eq!(h[0].fail_step, "pull");
+        assert!(!h[0].ok);
+        assert_eq!(h[1].steps.len(), 4);
+        assert_eq!(h[1].steps[1], DeployStep { key: "build".into(), secs: 35 });
+        assert!(h[1].ok && h[1].trigger == "auto");
+    }
+
+    #[test]
+    fn deploy_hash() {
+        // El deploy.sh actual no puede figurar entre los antiguos (se reescribiría en bucle).
+        assert!(!OLD_DEPLOY_HASHES.contains(&short_sha256(deploy_file().as_bytes()).as_str()));
+        assert!(deploy_file().ends_with("exit $FAILED\n") && !deploy_file().contains('\r'));
     }
 
     #[test]

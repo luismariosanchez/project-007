@@ -86,3 +86,34 @@ pub async fn project_server_init(state: State<'_, AppState>, ts: String, ip: Str
     let t = srv(&state)?;
     projects::init(&t, ts.trim(), ip.trim()).await
 }
+
+#[tauri::command]
+pub async fn project_history(state: State<'_, AppState>, name: String) -> Result<Vec<projects::DeployRecord>> {
+    let t = srv(&state)?;
+    projects::history(&t, &name).await
+}
+
+#[tauri::command]
+pub async fn project_history_log(state: State<'_, AppState>, name: String, start: i64) -> Result<String> {
+    let t = srv(&state)?;
+    projects::history_log(&t, &name, start).await
+}
+
+#[tauri::command]
+pub async fn project_set_auto(state: State<'_, AppState>, name: String, on: bool) -> Result<String> {
+    let t = srv(&state)?;
+    projects::set_auto(&t, &name, on).await
+}
+
+#[tauri::command]
+pub async fn project_remove(state: State<'_, AppState>, name: String, delete_data: bool) -> Result<String> {
+    let t = srv(&state)?;
+    projects::remove(&t, &name, delete_data).await
+}
+
+/// Pone el deploy.sh de la app en el servidor (con copia del anterior).
+#[tauri::command]
+pub async fn project_update_deploy_script(state: State<'_, AppState>) -> Result<String> {
+    let t = srv(&state)?;
+    projects::update_deploy_script(&t).await
+}

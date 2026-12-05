@@ -231,6 +231,25 @@ export interface Project {
   hasKey: boolean;
   hasDockerfile: boolean;
   deploying: boolean;
+  /** El timer publica cada commit nuevo (si no, solo a mano). */
+  auto: boolean;
+}
+
+export interface DeployStep {
+  key: "pull" | "build" | "start" | "check" | string;
+  secs: number;
+}
+
+/** Una publicación guardada en el servidor (history/NOMBRE.tsv). */
+export interface DeployRecord {
+  start: number;
+  duration: number;
+  ok: boolean;
+  commit: string;
+  subject: string;
+  trigger: "auto" | "manual" | string;
+  failStep: string;
+  steps: DeployStep[];
 }
 
 export interface ProjectsStatus {
@@ -242,6 +261,8 @@ export interface ProjectsStatus {
   nextPort: number;
   timer: string;
   templates: string[];
+  /** Lo que sabe hacer el deploy.sh del servidor (history, auto, check). */
+  deployFeatures: string[];
   projects: Project[];
 }
 
@@ -318,6 +339,11 @@ export const api = {
   projectGetEnv: (name: string) => invoke<string>("project_get_env", { name }),
   projectSetEnv: (name: string, content: string) => invoke<string>("project_set_env", { name, content }),
   projectTimerLog: () => invoke<string>("project_timer_log"),
+  projectHistory: (name: string) => invoke<DeployRecord[]>("project_history", { name }),
+  projectHistoryLog: (name: string, start: number) => invoke<string>("project_history_log", { name, start }),
+  projectSetAuto: (name: string, on: boolean) => invoke<string>("project_set_auto", { name, on }),
+  projectRemove: (name: string, deleteData: boolean) => invoke<string>("project_remove", { name, deleteData }),
+  projectUpdateDeployScript: () => invoke<string>("project_update_deploy_script"),
   projectServerDoctor: () => invoke<string>("project_server_doctor"),
   projectServerInit: (ts: string, ip: string) => invoke<string>("project_server_init", { ts, ip }),
   exportConfig: () => invoke<string>("export_config"),

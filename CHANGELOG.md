@@ -8,6 +8,21 @@ una versión, esa sección pasa a llamarse como la versión (ver [CONTRIBUTING.m
 
 ## [Unreleased]
 
+### Añadido
+
+- **Publicaciones de cada proyecto.** El detalle de un proyecto muestra la última publicación paso a paso (descargar,
+  construir, arrancar y comprobar que responde), con lo que tardó cada paso, y la lista de publicaciones anteriores
+  con su cambio. El servidor guarda cada publicación con su commit, también las que hace solo al subir cambios.
+- **«Publicar solo al subir cambios».** Interruptor por proyecto: si lo apagas, solo se publica al pulsar «Publicar de nuevo».
+- **Eliminar proyecto.** Quita la web del servidor (contenedor, Caddy, puerto, código e historial), guarda su Dockerfile
+  y sus variables en una copia de seguridad, y quita de GitHub la clave de acceso que creó el hub. Opcionalmente borra sus datos.
+
+### Cambiado
+
+- El hub actualiza solo el `deploy.sh` del servidor si es uno que generó él y nadie lo ha tocado; si es propio, ofrece
+  actualizarlo guardando una copia. Tras arrancar una app, ahora se comprueba que responde.
+- Una publicación que falla ya no se reintenta cada minuto: se espera a un cambio nuevo o a que la publiques a mano.
+
 ## [0.4.0] - 2026-12-03
 
 ### Añadido
