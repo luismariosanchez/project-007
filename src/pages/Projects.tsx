@@ -8,7 +8,7 @@ import {
   IconRefresh,
   IconRocket,
 } from "@tabler/icons-react";
-import { api, errorText, isNotReady, type Project, type ProjectsStatus } from "../lib/api";
+import { api, errorText, isNotReady, type DeployRecord, type Project, type ProjectsStatus } from "../lib/api";
 import { defaults } from "../lib/defaults";
 import { ago } from "../lib/format";
 import { AppIcon } from "../lib/icons";
@@ -20,7 +20,8 @@ import { LogsDialog } from "../components/LogsDialog";
 import { EmptyState } from "../components/PageHeader";
 import { TopBarActions } from "../components/TopBar";
 import { EnvDialog } from "../components/EnvDialog";
-import { DeployLog, DeployStatus } from "../components/DeployLogDialog";
+import { ProjectDeploys } from "../components/ProjectDeploys";
+import { DeleteProjectDialog } from "../components/DeleteProjectDialog";
 import { NewProjectDialog } from "../components/NewProjectDialog";
 import { Group, LinkRow, Row, StatusChip, Switch, type Tone } from "../components/Grouped";
 import { addKnownApp, removeFromApps } from "../lib/appActions";
@@ -36,9 +37,10 @@ function statusOf(p: Project, deploying: boolean): { text: string; tone: Tone } 
   return { text: p.state, tone: "off" };
 }
 
-function whenOf(p: Project, deploying: boolean): string {
+function whenOf(p: Project, deploying: boolean, lastOk?: DeployRecord): string {
   if (deploying) return "Publicando la última versión…";
   if (p.paused) return "No se publican cambios nuevos";
+  if (lastOk) return `Publicado ${ago(lastOk.start + lastOk.duration)}`;
   if (!p.commit) return "Todavía no se ha descargado de GitHub";
   return `Último cambio ${ago(p.committedAt)}`;
 }
@@ -77,6 +79,7 @@ export function Projects() {
     | { kind: "env"; name: string }
     | { kind: "logs"; name: string }
     | { kind: "timer" }
+    | { kind: "delete"; project: Project }
     | null
   >(null);
 
@@ -106,6 +109,88 @@ export function Projects() {
   useEffect(() => {
     if (configured) load();
   }, [projectDone, configured, load]);
+
+  // Historial de publicaciones del proyecto abierto (null = cargando).
+  const [history, setHistory] = useState<DeployRecord[] | null>(null);
+  const supported = status?.deployFeatures.includes("history") ?? false;
+  const loadHistory = useCallback(async (name: string) => {
+    try {
+      setHistory(await api.projectHistory(name));
+    } catch {
+      setHistory([]);
+    }
+  }, []);
+  useEffect(() => {
+    setHistory(null);
+    if (selected && supported) loadHistory(selected);
+  }, [selected, supported, loadHistory]);
+  // Al terminar una publicación del proyecto abierto, traer la nueva.
+  const doneOfSelected = selected ? projectDone[selected] : undefined;
+  useEffect(() => {
+    if (selected && supported && doneOfSelected !== undefined) loadHistory(selected);
+  }, [doneOfSelected, selected, supported, loadHistory]);
+
+  // Si el timer está publicando en el servidor, ir mirando hasta que acabe.
+  const serverBusy = status?.projects.some((p) => p.deploying && projectLogs[p.name] === undefined) ?? false;
+  useEffect(() => {
+    if (!serverBusy) return;
+    const t = setTimeout(() => {
+      load();
+      if (selected && supported) loadHistory(selected);
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [serverBusy, status, load, selected, supported, loadHistory]);
+
+  const [updatingScript, setUpdatingScript] = useState(false);
+  const updateScript = async () => {
+    const ok = await askConfirm({
+      title: "¿Actualizar deploy.sh?",
+      message:
+        "Se sustituye el script de publicación del servidor por el de esta versión del hub. El actual se guarda en backups/ por si tenías cambios a mano.",
+      confirmLabel: "Actualizar",
+    });
+    if (!ok) return;
+    setUpdatingScript(true);
+    try {
+      await api.projectUpdateDeployScript();
+      toast("deploy.sh actualizado");
+      await load();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setUpdatingScript(false);
+    }
+  };
+
+  const [togglingAuto, setTogglingAuto] = useState(false);
+  const toggleAuto = async (p: Project, on: boolean) => {
+    setTogglingAuto(true);
+    try {
+      await api.projectSetAuto(p.name, on);
+      toast(on ? `${p.name} se publicará solo al subir cambios` : `${p.name} solo se publicará cuando pulses «Publicar de nuevo»`);
+      await load();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setTogglingAuto(false);
+    }
+  };
+
+  const onDeleted = async (p: Project) => {
+    setDialog(null);
+    setSelected(null);
+    const app = appOf(p);
+    if (app) {
+      try {
+        await api.deleteApp(app.id);
+        await useHub.getState().loadApps();
+      } catch {
+        /* Si falla, la app queda en el inicio y se puede quitar a mano. */
+      }
+    }
+    toast(`${p.name} eliminado`);
+    await load();
+  };
 
   const isDeploying = (p: Project) =>
     p.deploying || (projectLogs[p.name] !== undefined && projectLogs[p.name].length > 0 && projectDone[p.name] === undefined);
@@ -228,6 +313,9 @@ export function Projects() {
       {dialog?.kind === "env" && status && <EnvDialog name={dialog.name} dir={status.dir} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog?.kind === "logs" && <LogsDialog name={`site-${dialog.name}`} onClose={() => setDialog(null)} />}
       {dialog?.kind === "timer" && <TimerLogDialog unit={status?.timerUnit ?? defaults().timerUnit} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "delete" && (
+        <DeleteProjectDialog project={dialog.project} onClose={() => setDialog(null)} onDeleted={() => onDeleted(dialog.project)} />
+      )}
     </>
   );
 
@@ -237,7 +325,8 @@ export function Projects() {
     const deploying = isDeploying(p);
     const st = statusOf(p, deploying);
     const isStatic = p.mode === "static";
-    const hasLog = (projectLogs[p.name]?.length ?? 0) > 0;
+    const live = (projectLogs[p.name]?.length ?? 0) > 0 && projectDone[p.name] === undefined;
+    const lastOk = history?.find((r) => r.ok);
     return (
       <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-8 pb-10 pt-4">
         {actions}
@@ -252,7 +341,7 @@ export function Projects() {
             <h1 className="font-display text-[24px] font-semibold tracking-[-0.026em]">{p.name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <StatusChip tone={st.tone}>{st.text}</StatusChip>
-              <span className="text-muted">{whenOf(p, deploying)}</span>
+              <span className="text-muted">{whenOf(p, deploying, lastOk)}</span>
             </div>
           </div>
           <button className="btn" onClick={() => redeploy(p)} disabled={deploying || p.paused}>
@@ -292,8 +381,25 @@ export function Projects() {
               </Row>
             </Group>
 
-            {(p.url || !isStatic) && (
-              <Group title="Configuración">
+            <Group title="Configuración">
+                <Row
+                  label="Publicar solo al subir cambios"
+                  sub={
+                    !status?.deployFeatures.includes("auto")
+                      ? "Actualiza deploy.sh para poder cambiarlo"
+                      : p.auto
+                        ? "Cada vez que subes cambios a GitHub se publica sola"
+                        : "Solo se publica cuando pulsas «Publicar de nuevo»"
+                  }
+                  htmlFor="project-auto"
+                >
+                  <Switch
+                    id="project-auto"
+                    checked={p.auto}
+                    onChange={(v) => toggleAuto(p, v)}
+                    disabled={togglingAuto || p.paused || !status?.deployFeatures.includes("auto")}
+                  />
+                </Row>
                 {p.url && (
                   <Row label="Mostrar en Apps" sub="Aparece en el inicio con su icono, como las demás apps" htmlFor="project-in-apps">
                     <Switch id="project-in-apps" checked={!!appOf(p)} onChange={(v) => toggleInApps(p, v)} disabled={togglingApps} />
@@ -307,7 +413,6 @@ export function Projects() {
                   </>
                 )}
               </Group>
-            )}
 
             <Group>
               <button
@@ -317,27 +422,25 @@ export function Projects() {
               >
                 {p.paused ? "Reanudar proyecto" : "Pausar proyecto"}
               </button>
+              <button
+                className="flex min-h-11 w-full items-center px-3.5 text-left text-bad transition-colors enabled:hover:bg-hover/60 disabled:opacity-45"
+                onClick={() => setDialog({ kind: "delete", project: p })}
+                disabled={busy === p.name || deploying}
+              >
+                Eliminar proyecto…
+              </button>
             </Group>
           </div>
 
-          <section>
-            <div className="mb-1.5 ml-3.5 flex items-center gap-2">
-              <h2 className="section-title">Última publicación</h2>
-              <span className="ml-auto">{hasLog && <DeployStatus name={p.name} />}</span>
-            </div>
-            {hasLog ? (
-              <DeployLog name={p.name} height="360px" />
-            ) : (
-              <Group>
-                <div className="px-3.5 py-3 text-muted">
-                  {p.failed
-                    ? "La última publicación falló. Mira el historial para ver qué pasó."
-                    : "Aquí verás el progreso cuando publiques de nuevo desde el hub."}
-                </div>
-                <LinkRow label="Ver el historial de publicaciones" onClick={() => setDialog({ kind: "timer" })} />
-              </Group>
-            )}
-          </section>
+          <ProjectDeploys
+            project={p}
+            history={supported ? history : []}
+            live={live}
+            supported={supported}
+            onUpdateScript={updateScript}
+            updatingScript={updatingScript}
+            onShowTimer={() => setDialog({ kind: "timer" })}
+          />
         </div>
         {dialogs}
       </div>
