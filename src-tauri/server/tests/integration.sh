@@ -7,6 +7,7 @@ source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 REAL_GIT=$(command -v git)
 REAL_DOCKER=$(command -v docker)
 export REAL_GIT REAL_DOCKER
+"$REAL_DOCKER" compose version
 work=$(mktemp -d)
 trap 'cd /; rm -rf "$work"' EXIT
 cd "$work"
@@ -67,6 +68,14 @@ assert_status() {
 }
 expect_fail() {
   if "$@" > output 2>&1; then echo "Unexpected success: $*" >&2; cat output >&2; exit 1; fi
+}
+
+expect_success() {
+  if ! "$@" > output 2>&1; then
+    echo "Unexpected failure: $*" >&2
+    cat output >&2
+    exit 1
+  fi
 }
 
 git init -q -b main upstream
@@ -136,10 +145,10 @@ cp Caddyfile.extra original.extra
 cp docker-compose.yml original.compose
 cp deploy.sh current-deploy
 printf '#!/usr/bin/env bash\n# deploy anterior\n' > deploy.sh
-./hubctl update-deploy < current-deploy > output 2>&1
+expect_success ./hubctl update-deploy < current-deploy
 cmp deploy.sh current-deploy
 assert_has output "se usa gateway (web-caddy)"
-assert_has docker-compose.yml './Caddyfile.extra:/etc/caddy/Caddyfile.extra:ro'
+assert_has docker-compose.yml '"source": "./Caddyfile.extra", "target": "/etc/caddy/Caddyfile.extra", "read_only": true'
 assert_has Caddyfile 'import "Caddyfile.extra"'
 assert_has Caddyfile 'tls /certs/manual.pem /certs/manual.key'
 cmp Caddyfile.extra original.extra
@@ -227,7 +236,7 @@ assert_status demo 0 0 ""
 if grep -qE '^restart|^compose up -d$' docker.calls; then exit 1; fi
 
 # Alta y baja usan el servicio real. El puerto ocupado por otro servicio se salta.
-./hubctl add new https://github.com/example/new.git main static . > output
+expect_success ./hubctl add new https://github.com/example/new.git main static .
 assert_has output $'OK\t8445'
 assert_has Caddyfile.extra 'root * /srv/new'
 assert_has docker-compose.yml '"192.168.1.10:8445:8445"  # hubctl:new'
@@ -266,7 +275,7 @@ EOF
   printf 'import /etc/caddy/Caddyfile.extra\n' > Caddyfile
   touch sites.conf
   cp docker-compose.yml variant.compose
-  ./hubctl proxy-info > output
+  expect_success ./hubctl proxy-info
   assert_has output $'front\t/etc/caddy/Caddyfile'
   cmp docker-compose.yml variant.compose
   [[ ! -d backups ]]
@@ -289,7 +298,7 @@ mkdir fresh
   assert_has Caddyfile 'import "Caddyfile.extra"'
   assert_has docker-compose.yml './Caddyfile.extra:/etc/caddy/Caddyfile.extra:ro'
   assert_has docker-compose.yml 'ports: []'
-  ./hubctl add fresh https://github.com/example/fresh.git main static . > output
+  expect_success ./hubctl add fresh https://github.com/example/fresh.git main static .
   assert_has output $'OK\t8443'
   assert_has Caddyfile.extra 'root * /srv/fresh'
   if grep -qE '^compose (up|exec)|^restart' docker.calls; then exit 1; fi

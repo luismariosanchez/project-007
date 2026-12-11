@@ -329,9 +329,11 @@ def manage(action, hint, ts, ip, base, *args):
     if not mounted_by(volumes, EXTRA.resolve(), target):
         if any(v["target"] == str(target) for v in volumes):
             raise ValueError(f"{target} ya está montado desde otro origen en {service}")
-        source = field_edit(source, service, "volumes", json.dumps(f"./{EXTRA}:{target}:ro"))
-        volumes.append({"type": "bind", "source": str(EXTRA.resolve()), "target": str(target),
-                        "read_only": True, "bind": {"create_host_path": True}})
+        # Compose versions serialize short-syntax bind defaults differently.
+        # The file is created by apply_changes, so use a bind without create_host_path.
+        mount = {"type": "bind", "source": f"./{EXTRA}", "target": str(target), "read_only": True}
+        source = field_edit(source, service, "volumes", json.dumps(mount))
+        volumes.append({**mount, "source": str(EXTRA.resolve())})
     if not imported(main, config, target):
         inline = {a.lower() for _, _, addresses, _ in caddy_blocks(main) for a in addresses}
         duplicates = inline & {a.lower() for _, _, addresses, _ in caddy_blocks(extra) for a in addresses}

@@ -107,7 +107,7 @@ certificado autofirmado; con Tailscale el certificado es válido.
 
 ### Actualizar un servidor existente
 
-El servidor necesita Python 3.8 o posterior y Docker Compose v2 con `docker compose config --format json`. Al abrir
+El servidor necesita Python 3.8 o posterior y el plugin de Docker Compose con `docker compose config --format json`. Al abrir
 Proyectos, Hub instala los componentes de servidor y actualiza las versiones conocidas de `deploy.sh`.
 Si tu script es propio o lo editaste, usa **Actualizar deploy.sh** en el detalle de un proyecto para sustituirlo.
 `hubctl` conserva la configuración de `hub.conf` y crea ese archivo con los valores del script anterior si falta.

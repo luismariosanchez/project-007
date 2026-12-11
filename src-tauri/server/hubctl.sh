@@ -369,7 +369,7 @@ cmd_doctor() {
   fi
   if docker info >/dev/null 2>&1; then echo "OK docker sin sudo"
   else echo "FALTA permisos de docker (sudo usermod -aG docker $ME y vuelve a entrar)"; bad=1; fi
-  if docker compose version >/dev/null 2>&1; then echo "OK docker compose"; else echo "FALTA docker compose (plugin v2)"; bad=1; fi
+  if docker compose version >/dev/null 2>&1; then echo "OK docker compose"; else echo "FALTA docker compose (plugin)"; bad=1; fi
   if systemctl --user is-system-running >/dev/null 2>&1 || systemctl --user list-units >/dev/null 2>&1; then echo "OK systemd --user"
   else warn "systemd --user no disponible: el despliegue automático no funcionará"; fi
   if [[ "$(loginctl show-user "$ME" -p Linger --value 2>/dev/null)" != "yes" ]]; then
