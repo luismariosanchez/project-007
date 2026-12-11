@@ -20,7 +20,7 @@ import { LogsDialog } from "../components/LogsDialog";
 import { EmptyState } from "../components/PageHeader";
 import { TopBarActions } from "../components/TopBar";
 import { EnvDialog } from "../components/EnvDialog";
-import { ProjectDeploys } from "../components/ProjectDeploys";
+import { ProjectDeploys, stepLabel } from "../components/ProjectDeploys";
 import { DeleteProjectDialog } from "../components/DeleteProjectDialog";
 import { NewProjectDialog } from "../components/NewProjectDialog";
 import { Group, LinkRow, Row, StatusChip, Switch, type Tone } from "../components/Grouped";
@@ -30,11 +30,28 @@ import { addKnownApp, removeFromApps } from "../lib/appActions";
 function statusOf(p: Project, deploying: boolean): { text: string; tone: Tone } {
   if (deploying) return { text: "Publicando", tone: "busy" };
   if (p.paused) return { text: "En pausa", tone: "off" };
-  if (p.failed) return { text: "Error al publicar", tone: "bad" };
-  if (p.state === "running" || p.state === "static") return { text: "Funcionando", tone: "ok" };
+  if (p.state === "running") return { text: "Contenedor en marcha", tone: "ok" };
+  if (p.state === "static") return { text: "Archivos publicados", tone: "ok" };
   if (p.state === "none") return { text: "Sin publicar", tone: "warn" };
   if (p.state === "exited") return { text: "Apagado", tone: "off" };
   return { text: p.state, tone: "off" };
+}
+
+function ProjectIssues({ project: p }: { project: Project }) {
+  return (
+    <>
+      {p.repoError && <p className="text-warn">Consulta del repositorio · {p.repoError}</p>}
+      {p.failed && (
+        <p className="alert-bad">
+          Error al publicar{p.failureStep && ` · ${stepLabel(p.failureStep, p.mode === "static")}`}
+          {p.failureReason && ` · ${p.failureReason}`}
+        </p>
+      )}
+      {p.failureStep === "legacy" && (
+        <p className="text-warn">El script anterior guardó un error de origen desconocido. Consulta el historial del servidor.</p>
+      )}
+    </>
+  );
 }
 
 function whenOf(p: Project, deploying: boolean, lastOk?: DeployRecord): string {
@@ -146,7 +163,7 @@ export function Projects() {
     const ok = await askConfirm({
       title: "¿Actualizar deploy.sh?",
       message:
-        "Se sustituye el script de publicación del servidor por el de esta versión del hub. El actual se guarda en backups/ por si tenías cambios a mano.",
+        "Se actualizan el script de publicación y la configuración de Caddy que usa el hub. Se guarda una copia de los archivos que cambien en backups/.",
       confirmLabel: "Actualizar",
     });
     if (!ok) return;
@@ -206,6 +223,7 @@ export function Projects() {
     api.projectDeploy(p.name).catch((e) => {
       useHub.getState().appendProjectLog(p.name, `✗ ${errorText(e)}`);
       useHub.getState().setProjectDone(p.name, false);
+      toast(errorText(e), "error");
     });
   };
 
@@ -289,7 +307,7 @@ export function Projects() {
 
   const projects = status?.projects ?? [];
   const current = selected ? projects.find((p) => p.name === selected) : undefined;
-  const failed = projects.filter((p) => p.failed && !isDeploying(p));
+  const issues = projects.filter((p) => (p.failed || p.repoError || p.failureStep === "legacy") && !isDeploying(p));
 
   const actions = (
     <TopBarActions>
@@ -355,6 +373,7 @@ export function Projects() {
         </header>
 
         {error && <p className="alert-bad">{error}</p>}
+        {!deploying && <ProjectIssues project={p} />}
 
         <div className="grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
           <div className="flex flex-col gap-6">
@@ -437,6 +456,7 @@ export function Projects() {
             history={supported ? history : []}
             live={live}
             supported={supported}
+            updateAvailable={!status?.deployFeatures.includes("repo_status")}
             onUpdateScript={updateScript}
             updatingScript={updatingScript}
             onShowTimer={() => setDialog({ kind: "timer" })}
@@ -461,13 +481,16 @@ export function Projects() {
 
       {error && <p className="alert-bad">{error}</p>}
 
-      {failed.map((p) => (
-        <div key={p.name} className="flex min-h-10 items-center gap-2.5 rounded-[11px] bg-bad/10 py-1 pl-3.5 pr-1.5">
-          <IconAlertTriangle size={16} className="shrink-0 text-bad" aria-hidden="true" />
+      {issues.map((p) => (
+        <div key={p.name} className={`flex min-h-10 items-center gap-2.5 rounded-[11px] py-1 pl-3.5 pr-1.5 ${p.failed ? "bg-bad/10 text-bad" : "bg-warn/10 text-warn"}`}>
+          <IconAlertTriangle size={16} className="shrink-0" aria-hidden="true" />
           <span className="flex-1">
-            No se pudo publicar <span className="font-semibold">{p.name}</span>.
+            <span className="font-semibold">{p.name}</span>
+            {p.failed && ` · Error al publicar${p.failureStep ? ` · ${stepLabel(p.failureStep, p.mode === "static")}` : ""}`}
+            {p.repoError && " · Error al consultar el repositorio"}
+            {p.failureStep === "legacy" && " · Error antiguo de origen desconocido"}
           </span>
-          <button className="btn border-transparent bg-transparent font-semibold text-bad hover:bg-card" onClick={() => setSelected(p.name)}>
+          <button className="btn border-transparent bg-transparent font-semibold hover:bg-card" onClick={() => setSelected(p.name)}>
             Ver qué pasó
           </button>
         </div>

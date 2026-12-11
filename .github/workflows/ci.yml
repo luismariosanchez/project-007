@@ -67,3 +67,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck src-tauri/server/*.sh
+      - run: bash src-tauri/server/tests/integration.sh

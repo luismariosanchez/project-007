@@ -7,17 +7,20 @@ import { DeployLog } from "./DeployLogDialog";
 
 /* Publicaciones de un proyecto: la última paso a paso y las anteriores (diseño ProyectoDetalle). */
 
-type StepKey = "pull" | "build" | "start" | "check";
 type StepState = "ok" | "bad" | "busy" | "todo" | "skip";
 
-function stepLabel(key: string, isStatic: boolean): string {
+export function stepLabel(key: string, isStatic: boolean): string {
   switch (key) {
     case "pull":
-      return "Descargar los cambios de GitHub";
+      return "Consultar el repositorio";
     case "build":
       return "Construir la web";
     case "start":
       return isStatic ? "Publicar los archivos" : "Arrancar la nueva versión";
+    case "compose":
+      return "Aplicar Docker Compose";
+    case "proxy":
+      return "Recargar Caddy";
     case "check":
       return "Comprobar que responde";
     default:
@@ -26,8 +29,14 @@ function stepLabel(key: string, isStatic: boolean): string {
 }
 
 /** Pasos que tiene una publicación de este proyecto (una web estática sin npm no construye nada). */
-function expectedSteps(isStatic: boolean, hasBuild: boolean): StepKey[] {
-  return isStatic && !hasBuild ? ["pull", "start", "check"] : ["pull", "build", "start", "check"];
+function expectedSteps(isStatic: boolean, observed: string[]): string[] {
+  const steps = ["pull"];
+  if (!isStatic || observed.includes("build")) steps.push("build");
+  steps.push("start");
+  if (observed.includes("compose")) steps.push("compose");
+  if (observed.includes("proxy")) steps.push("proxy");
+  steps.push("check");
+  return steps;
 }
 
 /** "48 s", "1 min 12 s". */
@@ -103,7 +112,7 @@ function StepRow({ label, state, secs }: { label: string; state: StepState; secs
 /** Pasos de una publicación guardada. */
 function RecordSteps({ rec, isStatic }: { rec: DeployRecord; isStatic: boolean }) {
   const secs = new Map(rec.steps.map((s) => [s.key, s.secs]));
-  const steps = expectedSteps(isStatic, secs.has("build"));
+  const steps = expectedSteps(isStatic, [...secs.keys()]);
   return (
     <>
       {steps.map((k) => {
@@ -140,7 +149,7 @@ function LiveSteps({ name, isStatic }: { name: string; isStatic: boolean }) {
   if (done !== undefined && endedAt.current === null) endedAt.current = now;
 
   const current = order[order.length - 1];
-  const steps = expectedSteps(isStatic, order.includes("build"));
+  const steps = expectedSteps(isStatic, order);
   return (
     <>
       {steps.map((k) => {
@@ -189,7 +198,8 @@ export function DeployLogModal({ name, rec, onClose }: { name: string; rec: Depl
       {rec ? (
         <>
           <p className="mb-2 text-[12.5px] text-muted">
-            {rec.ok ? "Publicada" : "Falló"} en {duration(rec.duration)} · {rec.trigger === "manual" ? "publicada desde el hub" : "al subir cambios a GitHub"}
+            {rec.ok ? "Publicada" : rec.failStep === "pull" ? "Falló la consulta del repositorio" : `Falló · ${stepLabel(rec.failStep, false)}`} en{" "}
+            {duration(rec.duration)} · {rec.trigger === "manual" ? "desde el hub" : "automática"}
             {rec.commit && <> · commit <span className="font-mono">{rec.commit}</span></>}
           </p>
           <pre className="h-[60vh] select-text overflow-auto whitespace-pre-wrap break-all rounded-md bg-panel p-3 font-mono text-[12px] leading-relaxed text-muted">
@@ -212,6 +222,7 @@ export function ProjectDeploys({
   history,
   live,
   supported,
+  updateAvailable,
   onUpdateScript,
   updatingScript,
   onShowTimer,
@@ -220,14 +231,15 @@ export function ProjectDeploys({
   history: DeployRecord[] | null;
   live: boolean;
   supported: boolean;
+  updateAvailable: boolean;
   onUpdateScript: () => void;
   updatingScript: boolean;
   onShowTimer: () => void;
 }) {
   const [logOf, setLogOf] = useState<DeployRecord | "live" | null>(null);
   const isStatic = p.mode === "static";
-  const last = history?.[0];
-  const previous = history?.slice(1, 8) ?? [];
+  const last = history?.find((r) => r.ok || r.failStep !== "pull");
+  const previous = history?.filter((r) => r !== last).slice(0, 7) ?? [];
   const hasLiveLog = useHub((s) => (s.projectLogs[p.name]?.length ?? 0) > 0);
 
   let header: string | null = null;
@@ -279,12 +291,11 @@ export function ProjectDeploys({
         </div>
       </div>
 
-      {!supported && (
+      {updateAvailable && (
         <div className="rounded-[11px] border border-line bg-card px-3.5 py-3">
-          <p className="font-medium">Guarda el historial de publicaciones</p>
+          <p className="font-medium">Actualización del script de publicación</p>
           <p className="mt-1 text-[12.5px] leading-snug text-muted">
-            El script de publicación del servidor (deploy.sh) es de una versión anterior. Actualízalo para ver cada publicación con su
-            cambio, sus pasos y su tiempo, y para poder elegir si se publica sola al subir cambios. Se guarda una copia del actual.
+            La actualización separa los errores de Git de los fallos de publicación y revisa cómo se cargan las rutas de Caddy.
           </p>
           <button className="btn mt-2.5" onClick={onUpdateScript} disabled={updatingScript}>
             <IconRefresh size={14} className={updatingScript ? "animate-spin" : ""} />
@@ -295,7 +306,7 @@ export function ProjectDeploys({
 
       {previous.length > 0 && (
         <div>
-          <h2 className="section-title mb-1.5 ml-3.5">Publicaciones anteriores</h2>
+          <h2 className="section-title mb-1.5 ml-3.5">Historial de intentos</h2>
           <div className="divide-y divide-line overflow-hidden rounded-[11px] border border-line bg-card">
             {previous.map((r) => (
               <button
@@ -308,7 +319,7 @@ export function ProjectDeploys({
                 <span className="min-w-0 flex-1 truncate">{r.subject ? `«${r.subject}»` : r.commit || "Sin cambio"}</span>
                 <span className="shrink-0 text-[12px] text-muted">
                   {day(r.start)}
-                  {!r.ok && " · falló"}
+                  {!r.ok && (r.failStep === "pull" ? " · error de consulta" : " · error de publicación")}
                 </span>
               </button>
             ))}

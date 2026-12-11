@@ -86,10 +86,13 @@ export function NewProjectDialog({ status, onClose, onChanged }: { status: Proje
     try {
       const ok = await api.projectDeploy(n);
       onChanged();
-      if (!ok) setError("El despliegue falló. Revisa el log, corrige el Dockerfile y vuelve a intentarlo.");
+      if (!ok) setError("El comando falló. Revisa el registro para ver el motivo.");
     } catch (err) {
-      appendLog(n, `✗ ${errorText(err)}`);
+      const message = errorText(err);
+      appendLog(n, `✗ ${message}`);
+      setError(message);
       useHub.getState().setProjectDone(n, false);
+      onChanged();
     }
   };
 

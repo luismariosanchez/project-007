@@ -80,9 +80,10 @@ instala y actualiza solo dentro de la carpeta de despliegue. *Preparar servidor*
 ├── hub.conf            # configuración de este servidor (editable)
 ├── sites.conf          # un proyecto por línea: nombre repo rama dominio puerto|static subcarpeta
 ├── deploy.sh           # despliegue (src-tauri/server/deploy.sh); lo lanza el timer cada minuto
+├── hub-config.py       # lectura y migración de la configuración de Caddy y Compose
 ├── docker-compose.yml  # Caddy, con los puertos publicados por proyecto
-├── Caddyfile           # importa Caddyfile.extra
-├── Caddyfile.extra     # un bloque por proyecto y puerto (Tailscale y/o LAN)
+├── Caddyfile           # configuración principal, rutas existentes e import de Caddyfile.extra
+├── Caddyfile.extra     # rutas que añade Hub (Tailscale y/o LAN)
 ├── dockerfiles/        # Dockerfiles propios y argumentos de `docker run` (NOMBRE.args)
 ├── env/                # variables de entorno (600)
 ├── .deploy-keys/       # claves de solo lectura por repo
@@ -99,14 +100,38 @@ instala y actualiza solo dentro de la carpeta de despliegue. *Preparar servidor*
 | `PORT_BASE` | `8443` | Primer puerto que se asigna a un proyecto. |
 | `NETWORK` | `web` | Red Docker compartida por Caddy y los contenedores `site-*`. |
 | `TIMER` | `web-deploy` | Nombre de las unidades systemd `--user`. |
-| `PROXY` | `hub-caddy` | Contenedor de Caddy que se recarga tras desplegar. |
+| `PROXY` | `hub-caddy` | Servicio o contenedor preferido si hay varios candidatos. Hub verifica en Compose qué servicio monta el Caddyfile. |
 
 Cada proyecto se publica en `https://<TS o IP>:<puerto>/`. Con `tls internal` (LAN) el navegador avisará del
 certificado autofirmado; con Tailscale el certificado es válido.
 
-**¿Ya tienes tu propio `deploy.sh`?** Apunta *Carpeta de despliegue* a esa carpeta. `hubctl` lee `IP="…"` y `TS="…"`
-de tu `deploy.sh` si no hay `hub.conf`, y solo necesita que exista `sites.conf` con el formato de arriba.
-Para que el timer funcione sin sesión abierta: `sudo loginctl enable-linger $USER`.
+### Actualizar un servidor existente
+
+El servidor necesita Python 3.8 o posterior y Docker Compose v2 con `docker compose config --format json`. Al abrir
+Proyectos, Hub instala los componentes de servidor y actualiza las versiones conocidas de `deploy.sh`.
+Si tu script es propio o lo editaste, usa **Actualizar deploy.sh** en el detalle de un proyecto para sustituirlo.
+`hubctl` conserva la configuración de `hub.conf` y crea ese archivo con los valores del script anterior si falta.
+
+La actualización añade, cuando hacen falta, el montaje y la importación de `Caddyfile.extra`. La configuración
+anterior queda en `backups/config-*` y el script anterior en `backups/deploy.sh-*`. Los bloques de sitio existentes
+siguen en su archivo. Hub detecta las rutas de proyectos en ambos archivos y registra los enlaces de puerto que
+crea, de modo que al eliminar un proyecto pueda liberar sus puertos sin tocar los de otros servicios. Los enlaces
+antiguos que carecen de esa marca se conservan. Si la ubicación del servicio es ambigua, ajusta `PROXY`; si
+Compose distribuye su definición entre archivos o usa una lista en línea, configura el montaje manualmente en
+el servicio correcto o pasa las entradas que Hub necesite editar a listas YAML en bloque.
+
+La migración prepara los archivos sin tocar los contenedores. El siguiente despliegue o eliminación de proyecto
+aplica Compose al servicio de Caddy y recarga su configuración. Para aplicar únicamente ese cambio en una
+ventana de mantenimiento, ejecuta `./hubctl proxy-info` desde la carpeta de despliegue y usa el servicio y la ruta
+que indica con `docker compose up -d --no-deps SERVICIO` y
+`docker compose exec -T SERVICIO caddy reload --config RUTA --adapter caddyfile`.
+
+El panel muestra por separado los errores de Git, los fallos de publicación y el estado de la aplicación.
+Una consulta correcta retira el aviso de Git aunque el repositorio siga en el mismo commit. Hub archiva una
+marca antigua en `backups/repo-*` cuando el historial confirma una publicación correcta para ese commit.
+Las marcas sin evidencia suficiente quedan como errores antiguos de origen desconocido para su revisión.
+
+Para que el timer funcione sin sesión abierta, ejecuta `sudo loginctl enable-linger $USER`.
 
 ## Personalizar contenedores con labels
 
