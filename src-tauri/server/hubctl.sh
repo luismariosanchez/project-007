@@ -179,12 +179,12 @@ cmd_put_env() { # stdin = contenido del .env
 # alto que siga publicado) o, si no queda ninguno, usa la marca "hubctl-ports".
 publish_port() {
   local port=$1 p
-  for p in $(grep -oE "$HOST:[0-9]+" Caddyfile.extra 2>/dev/null | cut -d: -f2 | sort -rnu); do
+  while IFS= read -r p; do
     if grep -qE "^[[:space:]]*- \"[0-9.]+:$p:$p\"$" docker-compose.yml; then
       sed -i -E "s/^([[:space:]]*- \"[0-9.]+:)$p:$p\"$/&\n\1$port:$port\"/" docker-compose.yml
       return
     fi
-  done
+  done < <(grep -oE "$HOST:[0-9]+" Caddyfile.extra 2>/dev/null | cut -d: -f2 | sort -rnu)
   if grep -qE '^[[:space:]]*ports: \[\][[:space:]]*# hubctl-ports' docker-compose.yml; then
     sed -i -E "s/^([[:space:]]*)ports: \[\][[:space:]]*# hubctl-ports.*$/\1ports:  # hubctl-ports\n\1  - \"0.0.0.0:$port:$port\"/" docker-compose.yml
   elif grep -qE '^[[:space:]]*ports:[[:space:]]*# hubctl-ports' docker-compose.yml; then
@@ -311,7 +311,7 @@ remove_project() {
   exec 8>.deploy.lock; flock 8
   backup
   port=$(ts_port "$n" "site-$n:")
-  sed -i -E "/^(#pausado )?$n[[:space:]]/d" sites.conf
+  sed -i -E "/^(#pausado )?${n}[[:space:]]/d" sites.conf
   caddy_without "$n" < Caddyfile.extra > Caddyfile.extra.tmp && cat Caddyfile.extra.tmp > Caddyfile.extra
   rm -f Caddyfile.extra.tmp
   [[ -n $port ]] && unpublish_port "$port"

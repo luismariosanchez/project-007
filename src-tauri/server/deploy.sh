@@ -15,8 +15,10 @@
 # (solo se publica a mano).
 set -uo pipefail
 
-# Versión y funciones de este script (las lee hubctl para saber qué puede mostrar la app).
+# Metadatos de este script. hubctl lee DEPLOY_FEATURES directamente del archivo.
+# shellcheck disable=SC2034
 DEPLOY_VERSION=2
+# shellcheck disable=SC2034
 DEPLOY_FEATURES=history,auto,check
 
 W="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
