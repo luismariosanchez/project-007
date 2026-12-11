@@ -224,6 +224,9 @@ export interface Project {
   committedAt: number | null;
   subject: string;
   failed: boolean;
+  repoError: string;
+  failureStep: string;
+  failureReason: string;
   state: string;
   tsPort: number | null;
   url: string | null;

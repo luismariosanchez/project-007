@@ -2,11 +2,11 @@
 # hubctl — puente entre Homelab Hub y la carpeta de despliegue del servidor
 # (sites.conf + deploy.sh + Caddy). Vive dentro de esa carpeta.
 # Lo instala y actualiza la app automáticamente: los cambios a mano se sobrescriben.
-# La configuración propia de cada servidor va en hub.conf (este script no la toca tras crearla).
+# La configuración propia de cada servidor va en hub.conf.
 # Salida pensada para máquinas: líneas con campos separados por tabuladores.
 # Versión del formato de esa salida (línea V de `status`). Súbela solo si cambia el protocolo:
 # para saber si hay que resubir el script, la app compara el SHA-256 del archivo.
-HUBCTL_VERSION=3
+HUBCTL_VERSION=4
 set -uo pipefail
 
 W="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +23,7 @@ IP=""                 # IP de la LAN del servidor. Vacío = sin acceso por LAN.
 PORT_BASE=8443        # Primer puerto que se asigna a los proyectos.
 NETWORK=web           # Red de Docker compartida por Caddy y los contenedores site-*.
 TIMER=web-deploy      # Unidades systemd --user: $TIMER.timer y $TIMER.service.
-PROXY=hub-caddy       # Contenedor de Caddy (para recargar la configuración).
+PROXY=hub-caddy       # Preferencia por servicio o contenedor, validada contra Compose.
 if [[ -f deploy.sh ]]; then
   _ip=$(sed -n 's/^IP="\(.*\)"/\1/p' deploy.sh | head -1); [[ -n $_ip ]] && IP=$_ip
   _ts=$(sed -n 's/^TS="\(.*\)"/\1/p' deploy.sh | head -1); [[ -n $_ts ]] && TS=$_ts
@@ -33,7 +33,7 @@ fi
 HOST=${TS:-$IP}
 
 valid_name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9_]{0,40}$ ]] || die "Nombre de proyecto no válido: ${1:-}"; }
-clean() { tr '\t\r\n' '   ' <<<"${1:-}"; }
+clean() { printf '%s' "${1:-}" | tr '\t\r\n' '   '; }
 need_init() { [[ -f sites.conf && -f deploy.sh ]] || die "NOINIT No hay un entorno de despliegue en $W"; }
 
 # Línea de sites.conf del proyecto (activa o pausada).
@@ -42,30 +42,36 @@ site_line() { grep -E "^(#pausado )?$1[[:space:]]" sites.conf | head -1; }
 BACKUP_DIR=""
 backup() {
   local d
-  d="backups/hub-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p backups || die "No se pudo crear backups/"
+  d=$(mktemp -d "backups/hub-$(date +%Y%m%d-%H%M%S).XXXXXXXX") || die "No se pudo preparar la copia"
   BACKUP_DIR=$d
-  mkdir -p "$d"
-  cp -a sites.conf docker-compose.yml Caddyfile.extra "$d"/ 2>/dev/null
+  cp -a sites.conf "$d"/ || die "No se pudo guardar sites.conf"
   # Conservar solo las 20 copias más recientes de la app.
-  # Los nombres son backups/hub-AAAAMMDD-HHMMSS (sin espacios), así que ls es seguro aquí.
+  # Los nombres no llevan espacios, así que ls es seguro aquí.
   # shellcheck disable=SC2012
   ls -1dt backups/hub-* 2>/dev/null | tail -n +21 | xargs -r rm -rf
 }
 
-# Puerto que Caddyfile.extra asigna a un proyecto.
-ts_port() {
-  [[ -n $HOST ]] || return 0
-  awk -v pre="$HOST:" -v up="$2" '
-    /^[^ \t]/ && index($1, pre) == 1 { p = substr($1, length(pre) + 1); next }
-    /^}/ { p = "" }
-    p != "" && ($1 == "reverse_proxy" && index($2, up) == 1 || $1 == "root" && $3 == "/srv/" n) { print p; exit }
-  ' n="$1" Caddyfile.extra 2>/dev/null
-}
+config() { python3 ./hub-config.py "$1" "$PROXY" "$TS" "$IP" "$PORT_BASE" "${@:2}"; }
 
-next_port() {
-  local max
-  max=$(grep -oE "$HOST:[0-9]+" Caddyfile.extra 2>/dev/null | cut -d: -f2 | sort -n | tail -1)
-  echo $(( ${max:-$((PORT_BASE - 1))} + 1 ))
+# Los scripts antiguos escribían el mismo hash para Git y para los fallos de
+# publicación. Solo se puede recuperar si hay constancia de un éxito para ese
+# hash y ninguna publicación posterior contradictoria. Las consultas manuales
+# fallidas también se guardaban en el historial, pero no son una publicación.
+legacy_failure() {
+  local n=$1 mark last
+  [[ -f .failed-$n ]] || return 0
+  mark=$(cat ".failed-$n")
+  [[ $mark != *$'\t'* ]] || return 0
+  last=$(awk -F '\t' 'NF >= 7 && $7 != "pull" { ok=$3; sha=$4; step=$7 }
+                         END { if (ok != "") printf "%s\t%s\t%s", ok, sha, step }' "history/$n.tsv" 2>/dev/null)
+  local ok sha step
+  IFS=$'\t' read -r ok sha step <<<"$last"
+  if [[ -n $mark && $mark == "$sha" ]]; then
+    if [[ $ok == 1 ]]; then echo pull
+    elif [[ $ok == 0 && -n $step ]]; then echo "$step"
+    else echo legacy; fi
+  else echo legacy; fi
 }
 
 # Si el timer de despliegue está corriendo, esperar; pausarlo mientras dura "$@".
@@ -90,12 +96,14 @@ container_run() { # recrea el contenedor con la imagen ya construida (p. ej. tra
 
 cmd_status() {
   need_init
+  local routes
+  routes=$(python3 ./hub-config.py routes "$TS" "$IP" "$PORT_BASE") || return 1
   echo -e "V\t$HUBCTL_VERSION"
   echo -e "H\t$TS\t$IP"
   echo -e "S\t$(hostname)"
-  echo -e "N\t$(next_port)"
+  printf '%s\n' "$routes" | awk -F '\t' '$1 == "N"'
   echo -e "D\t$(systemctl --user is-active "$TIMER.timer" 2>/dev/null)\t$TIMER"
-  echo -e "F\t$(sed -n 's/^DEPLOY_FEATURES=\([a-z,]*\).*/\1/p' deploy.sh | head -1)"
+  echo -e "F\t$(sed -n 's/^DEPLOY_FEATURES=\([a-z_,]*\).*/\1/p' deploy.sh | head -1)"
   # ¿Hay un deploy.sh en marcha? (si nadie tiene el cerrojo, los .running-* son restos)
   local busy=0
   [[ -f .deploy.lock ]] && ! flock -n .deploy.lock true 2>/dev/null && busy=1
@@ -108,14 +116,30 @@ cmd_status() {
     elif [[ "$first" == \#* ]]; then continue; fi
     name=$first
     read -r repo branch _domain mode sub <<<"$rest"
-    local dir="repos/$name" commit="" when="" subject="" failed=0 state="none"
+    local dir="repos/$name" commit="" when="" subject="" failed=0 state="none" port="" host=""
+    local marker failure_step="" failure_reason="" repo_error=""
     if [[ -d $dir/.git ]]; then
       commit=$(git -C "$dir" log -1 --format=%h 2>/dev/null)
       when=$(git -C "$dir" log -1 --format=%ct 2>/dev/null)
       subject=$(git -C "$dir" log -1 --format=%s 2>/dev/null)
     fi
-    [[ -f .failed-$name ]] && failed=1
-    if [[ "$mode" == "static" ]]; then state="static"
+    if [[ -f .failed-$name ]]; then
+      marker=$(cat ".failed-$name" 2>/dev/null)
+      if [[ $marker == *$'\t'* ]]; then
+        marker=${marker#*$'\t'}
+        failure_step=${marker%%$'\t'*}
+        failure_reason=${marker#*$'\t'}
+      else
+        failure_step=$(legacy_failure "$name")
+      fi
+      case "$failure_step" in
+        pull) repo_error="Queda pendiente comprobar el acceso a Git"; failure_step="" ;;
+        "" | legacy) ;;
+        *) failed=1 ;;
+      esac
+    fi
+    [[ -f .repo-error-$name ]] && repo_error=$(cat ".repo-error-$name" 2>/dev/null)
+    if [[ "$mode" == "static" ]]; then [[ -f sites/$name/index.html ]] && state="static"
     else state=$(docker inspect -f '{{.State.Status}}' "site-$name" 2>/dev/null | head -1); state=${state:-none}; fi
     local has_env=0 has_key=0 has_df=0 auto=1 running=0
     [[ -f .manual-$name ]] && auto=0
@@ -123,7 +147,11 @@ cmd_status() {
     [[ -f env/$name.env ]] && has_env=1
     [[ -f .deploy-keys/${name}_ed25519 ]] && has_key=1
     [[ -f $dir/Dockerfile || -f dockerfiles/$name.Dockerfile ]] && has_df=1
-    echo -e "P\t$name\t$repo\t$branch\t$mode\t${sub:-.}\t$paused\t$commit\t$when\t$(clean "$subject")\t$failed\t$state\t$(ts_port "$name" "site-$name:")\t$has_env\t$has_key\t$has_df\t$auto\t$running"
+    IFS=$'\t' read -r port host < <(awk -F '\t' -v n="$name" '$1 == "P" && $2 == n {print $3 "\t" $4; exit}' <<<"$routes")
+    printf 'P\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$name" "$repo" "$branch" "$mode" "${sub:-.}" "$paused" "$commit" "$when" "$(clean "$subject")" \
+      "$failed" "$state" "$port" "$has_env" "$has_key" "$has_df" "$auto" "$running" \
+      "$(clean "$repo_error")" "$failure_step" "$(clean "$failure_reason")" "$host"
   done < sites.conf
 }
 
@@ -141,10 +169,10 @@ cmd_genkey() {
 # Comprueba que el servidor puede leer el repo (con la clave del proyecto si existe).
 cmd_check() {
   valid_name "$1"
-  local k="$W/.deploy-keys/${1}_ed25519" ssh_cmd=(env)
-  [[ -f $k ]] && ssh_cmd=(env "GIT_SSH_COMMAND=ssh -F /dev/null -i $k -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15")
-  if "${ssh_cmd[@]}" git ls-remote --heads "$2" >/dev/null 2>&1; then echo "OK"
-  else die "El servidor no puede leer $2"; fi
+  local k="$W/.deploy-keys/${1}_ed25519" output git_cmd=(env GIT_TERMINAL_PROMPT=0)
+  [[ -f $k ]] && git_cmd+=("GIT_SSH_COMMAND=ssh -F /dev/null -i $k -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15")
+  if output=$("${git_cmd[@]}" git ls-remote --heads "$2" 2>&1 >/dev/null); then echo "OK"
+  else die "No se pudo consultar el repositorio${output:+ · $output}"; fi
 }
 
 cmd_put_dockerfile() { # stdin = contenido; $2 = plantilla de la que copiar el .dockerignore
@@ -175,39 +203,6 @@ cmd_put_env() { # stdin = contenido del .env
   if docker inspect "site-$1" >/dev/null 2>&1; then container_run "$1" && echo "OK recreado" || echo "OK"; else echo "OK"; fi
 }
 
-# Publica el puerto en docker-compose.yml: duplica la línea del puerto de otro proyecto (el más
-# alto que siga publicado) o, si no queda ninguno, usa la marca "hubctl-ports".
-publish_port() {
-  local port=$1 p
-  while IFS= read -r p; do
-    if grep -qE "^[[:space:]]*- \"[0-9.]+:$p:$p\"$" docker-compose.yml; then
-      sed -i -E "s/^([[:space:]]*- \"[0-9.]+:)$p:$p\"$/&\n\1$port:$port\"/" docker-compose.yml
-      return
-    fi
-  done < <(grep -oE "$HOST:[0-9]+" Caddyfile.extra 2>/dev/null | cut -d: -f2 | sort -rnu)
-  if grep -qE '^[[:space:]]*ports: \[\][[:space:]]*# hubctl-ports' docker-compose.yml; then
-    sed -i -E "s/^([[:space:]]*)ports: \[\][[:space:]]*# hubctl-ports.*$/\1ports:  # hubctl-ports\n\1  - \"0.0.0.0:$port:$port\"/" docker-compose.yml
-  elif grep -qE '^[[:space:]]*ports:[[:space:]]*# hubctl-ports' docker-compose.yml; then
-    sed -i -E "s/^([[:space:]]*)ports:[[:space:]]*# hubctl-ports.*$/&\n\1  - \"0.0.0.0:$port:$port\"/" docker-compose.yml
-  else
-    die "No encuentro dónde publicar el puerto $port en docker-compose.yml (añade la línea de otro puerto o la marca '# hubctl-ports')"
-  fi
-}
-
-# Quita el puerto de docker-compose.yml. Si era el último, deja la marca "ports: []  # hubctl-ports";
-# sin marca, el último se deja (no se puede dejar la lista vacía sin romper el archivo).
-unpublish_port() {
-  local port=$1 line="^[[:space:]]*- \"[0-9.]+:$1:$1\"[[:space:]]*$"
-  local marker='^([[:space:]]*)ports:[[:space:]]*# hubctl-ports.*$'
-  grep -qE "$line" docker-compose.yml || return 0
-  local others
-  others=$(grep -E '^[[:space:]]*- "[0-9.]+:[0-9]+:[0-9]+"' docker-compose.yml | grep -cvE "$line")
-  if (( others == 0 )) && ! grep -qE "$marker" docker-compose.yml; then return 0; fi
-  sed -i -E "/$line/d" docker-compose.yml
-  (( others == 0 )) && sed -i -E "s/$marker/\1ports: []  # hubctl-ports/" docker-compose.yml
-  echo "▸ Puerto $port liberado"
-}
-
 cmd_add() { # NOMBRE REPO RAMA PUERTO|static [SUBCARPETA]
   need_init
   local n=$1 repo=$2 branch=$3 mode=$4 sub=${5:-.}
@@ -217,24 +212,10 @@ cmd_add() { # NOMBRE REPO RAMA PUERTO|static [SUBCARPETA]
   [[ "$mode" == "static" || "$mode" =~ ^[0-9]{1,5}$ ]] || die "Puerto no válido"
   [[ "$sub" =~ ^[A-Za-z0-9._/-]+$ ]] || die "Subcarpeta no válida"
   [[ -n $HOST ]] || die "Configura TS o IP en $W/hub.conf"
-  [[ -z "$(site_line "$n")" ]] || die "Ya existe un proyecto llamado $n"
-  backup
-
-  local port; port=$(next_port)
-  publish_port "$port"
-  printf '%s  %s  %s  %s  %s  %s\n' "$n" "$repo" "$branch" "$n.lan" "$mode" "$sub" >> sites.conf
-
-  local body
-  if [[ "$mode" == "static" ]]; then
-    body=$'\troot * /srv/'"$n"$'\n\tencode gzip\n\ttry_files {path} /index.html\n\tfile_server'
-  else
-    body=$'\treverse_proxy site-'"$n:$mode"
-  fi
-  {
-    [[ -n $TS ]] && printf '%s:%s {\n\ttls {\n\t\tget_certificate tailscale\n\t}\n%s\n}\n' "$TS" "$port" "$body"
-    [[ -n $IP ]] && printf '%s:%s {\n\ttls internal\n%s\n}\n' "$IP" "$port" "$body"
-  } >> Caddyfile.extra
-  echo -e "OK\t$port"
+  exec 8>.deploy.lock; flock 8 || die "No se pudo bloquear el despliegue"
+  local port
+  port=$(config add "$n" "$repo" "$branch" "$mode" "$sub") || return 1
+  printf 'OK\t%s\n' "$port"
 }
 
 cmd_deploy() { need_init; valid_name "$1"; [[ -n "$(site_line "$1")" ]] || die "No existe $1"; with_timer_paused ./deploy.sh "$1" 2>&1; }
@@ -251,7 +232,13 @@ cmd_resume() {
   need_init; valid_name "$1"
   local l; l=$(site_line "$1"); [[ -n "$l" ]] || die "No existe $1"
   if [[ "$l" == "#pausado "* ]]; then backup; sed -i -E "s/^#pausado ($1[[:space:]])/\1/" sites.conf; fi
-  if docker start "site-$1" >/dev/null 2>&1; then echo "OK"; else cmd_deploy "$1"; fi
+  if docker start "site-$1" >/dev/null 2>&1; then
+    echo "OK"
+  else
+    local output
+    if output=$(cmd_deploy "$1"); then printf '%s\n' "$output"
+    else printf '%s\n' "$output" >&2; return 1; fi
+  fi
 }
 
 cmd_timer_log() { journalctl --user -u "$TIMER.service" -n "${1:-80}" --no-pager -o short-iso 2>&1; }
@@ -289,32 +276,25 @@ cmd_remove() {
   with_timer_paused remove_project "$1" "${2:-0}"
 }
 
-# Bloques de Caddyfile.extra (stdin) sin los que sirven al proyecto $1.
-caddy_without() {
-  awk -v n="$1" '
-    function flush() { if (!drop) printf "%s", buf; buf = ""; inb = 0; drop = 0 }
-    !inb && /^[^ \t}#]/ && /\{[ \t]*$/ { buf = $0 "\n"; inb = 1; drop = 0; next }
-    inb {
-      buf = buf $0 "\n"
-      if (($1 == "reverse_proxy" && index($2, "site-" n ":") == 1) || ($1 == "root" && $3 == "/srv/" n)) drop = 1
-      if ($0 ~ /^}/) flush()
-      next
-    }
-    { print }
-    END { if (buf != "") printf "%s", buf }
-  '
-}
-
 remove_project() {
-  local n=$1 data=$2 port
-  # Que no haya un deploy.sh a medias (p. ej. lanzado a mano desde la consola).
-  exec 8>.deploy.lock; flock 8
-  backup
-  port=$(ts_port "$n" "site-$n:")
-  sed -i -E "/^(#pausado )?${n}[[:space:]]/d" sites.conf
-  caddy_without "$n" < Caddyfile.extra > Caddyfile.extra.tmp && cat Caddyfile.extra.tmp > Caddyfile.extra
-  rm -f Caddyfile.extra.tmp
-  [[ -n $port ]] && unpublish_port "$port"
+  local n=$1 data=$2 info service config_path failure=""
+  exec 8>.deploy.lock; flock 8 || die "No se pudo bloquear el despliegue"
+  [[ -n "$(site_line "$n")" ]] || die "No existe $n"
+  info=$(config remove "$n") || return 1
+  IFS=$'\t' read -r service config_path BACKUP_DIR <<<"$info"
+  if ! docker compose up -d --no-deps "$service" >&2; then
+    failure="Docker Compose no pudo aplicar los cambios de $service"
+  elif ! docker compose exec -T "$service" caddy reload --config "$config_path" --adapter caddyfile >&2; then
+    failure="Caddy no pudo recargar $config_path"
+  fi
+  if [[ -n $failure ]]; then
+    python3 ./hub-config.py restore "$BACKUP_DIR" || die "$failure. También falló la restauración de $BACKUP_DIR"
+    if ! { docker compose up -d --no-deps "$service" &&
+           docker compose exec -T "$service" caddy reload --config "$config_path" --adapter caddyfile; } >&2; then
+      die "$failure. Se restauraron los archivos de $BACKUP_DIR, pero no se pudieron reaplicar"
+    fi
+    die "$failure. Se reaplicó la configuración de $BACKUP_DIR"
+  fi
   echo "▸ Quitado de sites.conf y de Caddy (copia en $BACKUP_DIR)"
 
   docker rm -f "site-$n" >/dev/null 2>&1 && echo "▸ Contenedor site-$n borrado"
@@ -329,15 +309,9 @@ remove_project() {
   done
   [[ -d $BACKUP_DIR/env ]] && chmod 700 "$BACKUP_DIR/env"
   [[ $moved == 1 ]] && echo "▸ Dockerfile y variables guardados en $BACKUP_DIR"
-  rm -rf "repos/$n" "sites/$n" "history/$n" "history/$n.tsv" ".failed-$n" ".manual-$n" ".running-$n" \
+  rm -rf "repos/$n" "sites/$n" "history/$n" "history/$n.tsv" ".failed-$n" ".repo-error-$n" ".manual-$n" ".running-$n" \
     ".deploy-keys/${n}_ed25519" ".deploy-keys/${n}_ed25519.pub"
 
-  # Caddy: soltar el puerto y olvidar la web.
-  if grep -qE '"[0-9.]+:[0-9]+:[0-9]+"|ports: \[\]' docker-compose.yml; then
-    docker compose up -d 2>&1 | grep -v -E 'Running|up-to-date' || true
-    docker exec "$PROXY" caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 \
-      || docker restart "$PROXY" >/dev/null 2>&1
-  fi
   echo "OK"
 }
 
@@ -347,22 +321,30 @@ cmd_update_deploy() {
   need_init
   local src; src=$(cat)
   [[ $src == "#!/usr/bin/env bash"* ]] || die "deploy.sh no válido"
+  bash -n <<<"$src" || die "deploy.sh contiene errores de sintaxis"
+  exec 8>.deploy.lock; flock 8 || die "No se pudo bloquear el despliegue"
   if [[ ! -f hub.conf ]]; then
     local v
-    v=$(sed -n 's/^NETWORK=\([A-Za-z0-9_.-]*\).*/\1/p' deploy.sh | head -1); [[ -n $v ]] && NETWORK=$v
-    v=$(sed -n 's/^PROXY=\([A-Za-z0-9_.-]*\).*/\1/p' deploy.sh | head -1); [[ -n $v ]] && PROXY=$v
-    write_hub_conf "$TS" "$IP" >/dev/null
+    v=$(sed -nE 's/^NETWORK="?([A-Za-z0-9_.-]+).*/\1/p' deploy.sh | head -1); [[ -n $v ]] && NETWORK=$v
+    v=$(sed -nE 's/^PROXY="?([A-Za-z0-9_.-]+).*/\1/p' deploy.sh | head -1); [[ -n $v ]] && PROXY=$v
   fi
-  mkdir -p backups
-  local b; b="backups/deploy.sh-$(date +%Y%m%d-%H%M%S)"
-  cp -a deploy.sh "$b"
-  { printf '%s\n' "$src" > deploy.sh.tmp && chmod 755 deploy.sh.tmp && mv -f deploy.sh.tmp deploy.sh; } \
-    || die "No se pudo escribir deploy.sh"
+  config proxy >/dev/null || return 1
+  if [[ ! -f hub.conf ]]; then write_hub_conf "$TS" "$IP" >/dev/null || die "No se pudo crear hub.conf"; fi
+  if cmp -s deploy.sh <(printf '%s\n' "$src"); then echo "OK"; return; fi
+  mkdir -p backups || die "No se pudo crear backups/"
+  local b tmp
+  b=$(mktemp "backups/deploy.sh-$(date +%Y%m%d-%H%M%S).XXXXXXXX") || die "No se pudo preparar la copia de deploy.sh"
+  cp -p deploy.sh "$b" || die "No se pudo copiar deploy.sh"
+  tmp=$(mktemp ./deploy.sh.XXXXXXXX) || die "No se pudo preparar deploy.sh"
+  if ! { printf '%s\n' "$src" > "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" deploy.sh; }; then
+    rm -f "$tmp"
+    die "No se pudo escribir deploy.sh"
+  fi
   local l
   if [[ -f .gitignore ]]; then
-    for l in "history/" ".running-*"; do grep -qxF "$l" .gitignore || echo "$l" >> .gitignore; done
+    for l in "history/" ".running-*" ".repo-error-*"; do grep -qxF "$l" .gitignore || echo "$l" >> .gitignore; done
   fi
-  echo -e "OK\t$b"
+  printf 'OK\t%s\n' "$b"
 }
 
 # ---------- Preparar un servidor nuevo ----------
@@ -378,12 +360,16 @@ detect_ip() {
 # Comprueba requisitos. Sin argumentos solo informa.
 cmd_doctor() {
   local bad=0
-  for t in docker git ssh-keygen systemctl; do
+  for t in docker git ssh-keygen systemctl flock python3; do
     if command -v "$t" >/dev/null 2>&1; then echo "OK $t"; else echo "FALTA $t"; bad=1; fi
   done
+  if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+    echo "FALTA Python 3.8 o posterior"
+    bad=1
+  fi
   if docker info >/dev/null 2>&1; then echo "OK docker sin sudo"
   else echo "FALTA permisos de docker (sudo usermod -aG docker $ME y vuelve a entrar)"; bad=1; fi
-  if docker compose version >/dev/null 2>&1; then echo "OK docker compose"; else echo "FALTA docker compose (plugin v2)"; bad=1; fi
+  if docker compose version >/dev/null 2>&1; then echo "OK docker compose"; else echo "FALTA docker compose (plugin)"; bad=1; fi
   if systemctl --user is-system-running >/dev/null 2>&1 || systemctl --user list-units >/dev/null 2>&1; then echo "OK systemd --user"
   else warn "systemd --user no disponible: el despliegue automático no funcionará"; fi
   if [[ "$(loginctl show-user "$ME" -p Linger --value 2>/dev/null)" != "yes" ]]; then
@@ -395,7 +381,13 @@ cmd_doctor() {
 }
 
 write_if_missing() { # RUTA (contenido por stdin)
-  if [[ -e $1 ]]; then echo "  = $1 ya existe, no se toca"; cat >/dev/null; else cat > "$1"; echo "  + $1"; fi
+  if [[ -e $1 ]]; then
+    cat >/dev/null
+    echo "  = $1 ya existe, no se toca"
+  else
+    cat > "$1" || return 1
+    echo "  + $1"
+  fi
 }
 
 write_hub_conf() { # TS IP
@@ -406,22 +398,27 @@ IP="$2"          # IP de la LAN (vacío = sin acceso por LAN)
 PORT_BASE=$PORT_BASE    # Primer puerto para proyectos
 NETWORK=$NETWORK          # Red de Docker compartida
 TIMER=$TIMER     # Unidades systemd --user del despliegue automático
-PROXY=$PROXY    # Contenedor de Caddy
+PROXY=$PROXY    # Servicio o contenedor de Caddy preferido
 EOF
 }
 
 # stdin = deploy.sh genérico que envía la app. TS/IP opcionales (si no, se detectan).
 cmd_init() {
   local deploy_src; deploy_src=$(cat)
+  [[ $deploy_src == "#!/usr/bin/env bash"* ]] || die "deploy.sh no válido"
+  bash -n <<<"$deploy_src" || die "deploy.sh contiene errores de sintaxis"
+  exec 8>.deploy.lock; flock 8 || die "No se pudo bloquear el despliegue"
   echo "▸ Comprobando requisitos…"
-  cmd_doctor || die "Faltan requisitos en el servidor (ver arriba)"
+  local requirements
+  requirements=$(cmd_doctor) || die "$requirements"
+  printf '%s\n' "$requirements"
 
   echo "▸ Configuración (hub.conf)…"
   local ts=${1:-} ip=${2:-}
   [[ -z $ts ]] && ts=${TS:-$(detect_ts)}
   [[ -z $ip ]] && ip=${IP:-$(detect_ip)}
   [[ -n $ts || -n $ip ]] || die "No pude detectar ni Tailscale ni la IP de la LAN"
-  write_hub_conf "$ts" "$ip"
+  write_hub_conf "$ts" "$ip" || die "No se pudo crear hub.conf"
   # shellcheck disable=SC1091
   source ./hub.conf; HOST=${TS:-$IP}
 
@@ -440,6 +437,7 @@ repos/
 sites/
 backups/
 .failed-*
+.repo-error-*
 .running-*
 history/
 .deploy.lock
@@ -452,7 +450,7 @@ EOF
     [[ -n $IP ]] && echo "	default_sni $IP"
     echo "}"
     echo ""
-    echo "import /etc/caddy/Caddyfile.extra"
+    echo 'import "Caddyfile.extra"'
   } | write_if_missing Caddyfile
 
   {
@@ -482,6 +480,8 @@ volumes:
   caddy_config:
 EOF
   } | write_if_missing docker-compose.yml
+
+  config proxy >/dev/null || return 1
 
   echo "▸ Red de Docker \"$NETWORK\"…"
   docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null || die "No se pudo crear la red $NETWORK"
@@ -516,12 +516,6 @@ EOF
     warn "No pude activar $TIMER.timer; hazlo a mano: systemctl --user enable --now $TIMER.timer"
   fi
 
-  echo "▸ Arrancando Caddy…"
-  if grep -qE '"[0-9.]+:[0-9]+:[0-9]+"' docker-compose.yml; then
-    docker compose up -d 2>&1 | tail -3
-  else
-    echo "  (se arrancará al añadir el primer proyecto)"
-  fi
   echo "✓ Servidor preparado en $W"
   [[ -n $TS ]] && echo "  Tailscale: https://$TS:<puerto> (activa HTTPS en la consola de Tailscale para los certificados)"
   [[ -n $IP ]] && echo "  LAN:       https://$IP:<puerto> (certificado interno de Caddy)"
@@ -547,6 +541,8 @@ case "${1:-}" in
   set-auto) cmd_set_auto "${2:-}" "${3:-}" ;;
   remove) cmd_remove "${2:-}" "${3:-0}" ;;
   update-deploy) cmd_update_deploy ;;
+  proxy-info) config proxy ;;
+  legacy-failure) valid_name "${2:-}"; legacy_failure "$2" ;;
   doctor) cmd_doctor ;;
   init) cmd_init "${2:-}" "${3:-}" ;;
   *) die "Uso: hubctl status|template|genkey|check|put-dockerfile|get-env|put-env|add|deploy|pause|resume|timer-log|history|history-log|set-auto|remove|update-deploy|doctor|init" ;;

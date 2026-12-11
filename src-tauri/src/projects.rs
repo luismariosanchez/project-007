@@ -11,7 +11,7 @@ use std::{
 };
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::{
     defaults,
@@ -21,6 +21,7 @@ use crate::{
 
 const HUBCTL: &str = include_str!("../server/hubctl.sh");
 const DEPLOY_SH: &str = include_str!("../server/deploy.sh");
+const HUB_CONFIG: &str = include_str!("../server/hub-config.py");
 /// Prefijo de error que indica que el servidor aún no tiene el entorno de despliegue.
 pub const NOT_READY: &str = "SERVIDOR_SIN_PREPARAR";
 
@@ -72,11 +73,18 @@ const HASH_LEN: usize = 16;
 /// Huella de hubctl tal como se sube (finales de línea `\n`): cualquier cambio en el script
 /// hace que se vuelva a subir, sin tener que subir ningún número a mano.
 static SCRIPT_HASH: LazyLock<String> = LazyLock::new(|| short_sha256(script().as_bytes()));
+static CONFIG_HASH: LazyLock<String> =
+    LazyLock::new(|| short_sha256(HUB_CONFIG.replace("\r\n", "\n").as_bytes()));
 
 /// Huellas de los deploy.sh que generaron versiones anteriores de la app. Un deploy.sh que coincide
 /// con una de ellas no lo ha tocado nadie, así que se actualiza solo; uno distinto (editado a mano
 /// o anterior a la app) solo se sustituye cuando lo pide el usuario.
-const OLD_DEPLOY_HASHES: &[&str] = &["ea17cf9d1e295a57", "1be3607e05395caf", "654006e5f1f27ece"];
+const OLD_DEPLOY_HASHES: &[&str] = &[
+    "ea17cf9d1e295a57",
+    "1be3607e05395caf",
+    "654006e5f1f27ece",
+    "dcad30b3b5d7f1d1",
+];
 
 /// deploy.sh tal como queda escrito en el servidor (`printf '%s\n'` tras `$(cat)`).
 fn deploy_file() -> String {
@@ -117,17 +125,29 @@ fn clean_err(e: Error) -> Error {
     }
 }
 
-/// Sube hubctl a la carpeta (creándola si hace falta).
-async fn upload(srv: &Srv) -> Result<()> {
-    let r = srv.hubctl();
+/// Instala un archivo con sustitución atómica y guarda una copia si cambió.
+async fn upload_file(srv: &Srv, name: &str, data: &str) -> Result<()> {
+    let d = srv.dir.trim_end_matches('/');
+    let r = format!("{d}/{name}");
     ssh::ssh_input(
         &srv.target,
-        // Temporal único por proceso: dos subidas a la vez no se pisan.
-        &format!("mkdir -p {d} && t={r}.tmp.$$ && cat > \"$t\" && chmod 755 \"$t\" && mv -f \"$t\" {r}", d = srv.dir),
-        Some(script().as_bytes()),
+        &format!(
+            "mkdir -p {d} && t=$(mktemp {r}.XXXXXXXX) || exit 1; \
+             trap 'rm -f -- \"$t\"' EXIT; cat > \"$t\" || exit 1; \
+             if cmp -s \"$t\" {r}; then exit 0; fi; \
+             if test -f {r}; then mkdir -p {d}/backups && \
+             b=$(mktemp {d}/backups/{name}.XXXXXXXX) && cp -p {r} \"$b\" || exit 1; fi; \
+             chmod 755 \"$t\" && mv -f \"$t\" {r}"
+        ),
+        Some(data.as_bytes()),
     )
     .await
     .map(|_| ())
+}
+
+async fn upload(srv: &Srv) -> Result<()> {
+    upload_file(srv, "hub-config.py", &HUB_CONFIG.replace("\r\n", "\n")).await?;
+    upload_file(srv, "hubctl", &script()).await
 }
 
 /// Instala o actualiza hubctl en el servidor si su versión no coincide.
@@ -147,6 +167,7 @@ async fn ensure(srv: &Srv) -> Result<()> {
         &format!(
             "test -f {d}/sites.conf -a -f {d}/deploy.sh || echo NOINIT; \
              echo \"H $(sha256sum {r} 2>/dev/null | cut -c1-{HASH_LEN})\"; \
+             echo \"C $(sha256sum {d}/hub-config.py 2>/dev/null | cut -c1-{HASH_LEN})\"; \
              echo \"D $(sha256sum {d}/deploy.sh 2>/dev/null | cut -c1-{HASH_LEN})\"; true"
         ),
     )
@@ -162,7 +183,7 @@ async fn ensure(srv: &Srv) -> Result<()> {
             .unwrap_or("")
             .to_string()
     };
-    if field("H ") != *SCRIPT_HASH {
+    if field("H ") != *SCRIPT_HASH || field("C ") != *CONFIG_HASH {
         upload(srv).await?;
     }
     // deploy.sh generado por una versión anterior y sin tocar: se pone al día solo.
@@ -207,7 +228,7 @@ pub async fn init(srv: &Srv, ts: &str, ip: &str) -> Result<String> {
     }
     upload(srv).await?;
     INSTALLED.lock().remove(&srv.key());
-    let cmd = format!("{} init {} {} 2>&1", srv.hubctl(), quote(ts), quote(ip));
+    let cmd = format!("{} init {} {}", srv.hubctl(), quote(ts), quote(ip));
     ssh::ssh_input(&srv.target, &cmd, Some(deploy_script().as_bytes()))
         .await
         .map_err(clean_err)
@@ -229,6 +250,9 @@ pub struct Project {
     pub committed_at: Option<i64>,
     pub subject: String,
     pub failed: bool,
+    pub repo_error: String,
+    pub failure_step: String,
+    pub failure_reason: String,
     /// running | exited | none | static …
     pub state: String,
     pub ts_port: Option<u16>,
@@ -282,7 +306,7 @@ pub fn parse_status(out: &str) -> Status {
                 s.deploy_features = f[1].split(',').filter(|x| !x.is_empty()).map(String::from).collect()
             }
             // P nombre repo rama modo sub pausado commit fecha asunto fallo estado puerto_ts env clave dockerfile
-            //   [auto publicando] (hubctl v3)
+            //   [auto publicando] [error_git paso_fallido motivo host_de_la_ruta] (v3 y v4)
             Some("P") if f.len() >= 16 => {
                 let ts_port = f[12].parse::<u16>().ok();
                 s.projects.push(Project {
@@ -296,9 +320,12 @@ pub fn parse_status(out: &str) -> Status {
                     committed_at: f[8].parse().ok(),
                     subject: f[9].into(),
                     failed: f[10] == "1",
+                    repo_error: f.get(18).copied().unwrap_or("").into(),
+                    failure_step: f.get(19).copied().unwrap_or("").into(),
+                    failure_reason: f.get(20).copied().unwrap_or("").into(),
                     state: f[11].into(),
                     ts_port,
-                    url: None,
+                    url: project_url(f.get(21).copied().unwrap_or(""), ts_port),
                     has_env: f[13] == "1",
                     has_key: f[14] == "1",
                     has_dockerfile: f[15] == "1",
@@ -315,9 +342,20 @@ pub fn parse_status(out: &str) -> Status {
     // URL pública: Tailscale si está configurado; si no, la IP de la LAN.
     let host = if s.ts_host.is_empty() { s.lan_ip.clone() } else { s.ts_host.clone() };
     for p in &mut s.projects {
-        p.url = p.ts_port.filter(|_| !host.is_empty()).map(|port| format!("https://{host}:{port}/"));
+        if p.url.is_none() {
+            p.url = project_url(&host, p.ts_port);
+        }
     }
     s
+}
+
+fn project_url(host: &str, port: Option<u16>) -> Option<String> {
+    let port = port.filter(|_| !host.is_empty())?;
+    if host.contains(':') && !host.starts_with('[') {
+        Some(format!("https://[{host}]:{port}/"))
+    } else {
+        Some(format!("https://{host}:{port}/"))
+    }
 }
 
 pub async fn status(srv: &Srv) -> Result<Status> {
@@ -709,7 +747,7 @@ pub async fn deploy(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
             (format!("{name} desplegado"), "El despliegue ha terminado bien.".to_string())
         } else {
             (
-                format!("Falló el despliegue de {name}"),
+                format!("Error al actualizar {name}"),
                 result.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "Pulsa para ver el registro.".into()),
             )
         };
@@ -725,15 +763,46 @@ async fn deploy_inner(app: &AppHandle, srv: &Srv, name: &str) -> Result<bool> {
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn()?;
     let stdout = child.stdout.take().ok_or("sin salida")?;
+    let mut stderr = child.stderr.take().ok_or("sin salida de errores")?;
+    let stderr = tokio::spawn(async move {
+        let mut errors = Vec::new();
+        stderr.read_to_end(&mut errors).await?;
+        Ok::<_, std::io::Error>(errors)
+    });
     let mut lines = BufReader::new(stdout).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+    let mut failure = None;
+    let mut last_line = String::new();
+    let marker = format!("[{name}] !! ");
+    while let Some(line) = lines.next_line().await? {
+        if let Some((step, reason)) = line.strip_prefix(&marker).and_then(|s| s.split_once(' ')) {
+            let step = match step {
+                "pull" => "Consultar el repositorio",
+                "build" => "Construir la web",
+                "start" => "Arrancar o publicar",
+                "compose" => "Aplicar Docker Compose",
+                "proxy" => "Recargar Caddy",
+                "check" => "Comprobar la app",
+                other => other,
+            };
+            failure = Some(format!("{step} · {reason}"));
+        }
+        if !line.trim().is_empty() {
+            last_line.clone_from(&line);
+        }
         log(app, name, line);
     }
-    // deploy.sh termina con `exit $FAILED` (clone, fetch, build o arranque) y hubctl lo propaga.
     let status = child.wait().await?;
-    let ok = status.success();
-    log(app, name, if ok { "✓ Despliegue terminado".to_string() } else { "✗ El despliegue falló".to_string() });
-    Ok(ok)
+    let errors = stderr.await.map_err(|e| Error::Ssh(e.to_string()))??;
+    if status.success() {
+        log(app, name, "✓ Despliegue terminado");
+        return Ok(true);
+    }
+    let diagnostics = String::from_utf8_lossy(&errors);
+    let message = failure
+        .or_else(|| (!diagnostics.trim().is_empty()).then(|| diagnostics.trim().to_owned()))
+        .or_else(|| (!last_line.is_empty()).then_some(last_line))
+        .unwrap_or_else(|| "Falló el comando de publicación".into());
+    Err(message.into())
 }
 
 #[cfg(test)]
@@ -812,6 +881,25 @@ P\tweb\tgit@github.com:u/web.git\tmain\t3000\t.\t0\tabc\t1\tX\t0\trunning\t8443\
         // Sin los campos nuevos (hubctl v2): publica solo y no está publicando.
         let s = parse_status("P\tw\tr\tmain\tstatic\t.\t0\t\t\t \t0\tstatic\t\t0\t0\t0\n");
         assert!(s.projects[0].auto && !s.projects[0].deploying && s.deploy_features.is_empty());
+    }
+
+    #[test]
+    fn status_separates_repository_publication_and_availability() {
+        let out = "V\t4\nH\tserver.ts.net\tfd00::10\nF\thistory,repo_status\n\
+P\tweb\tr\tmain\t3000\t.\t0\tabc\t1\tX\t0\trunning\t8443\t0\t0\t1\t1\t0\tDNS temporal\t\t\tfd00::10\n\
+P\tapi\tr\tmain\t3000\t.\t0\tabc\t1\tX\t1\trunning\t8444\t0\t0\t1\t1\t0\tDNS temporal\tproxy\tAdmin API desconectada\tserver.ts.net\n";
+        let s = parse_status(out);
+        let web = &s.projects[0];
+        assert_eq!(web.repo_error, "DNS temporal");
+        assert_eq!(web.state, "running");
+        assert_eq!(web.url.as_deref(), Some("https://[fd00::10]:8443/"));
+        assert!(!web.failed);
+        let api = &s.projects[1];
+        assert!(api.failed);
+        assert_eq!(api.state, "running");
+        assert_eq!(api.repo_error, "DNS temporal");
+        assert_eq!(api.failure_step, "proxy");
+        assert_eq!(api.failure_reason, "Admin API desconectada");
     }
 
     #[test]

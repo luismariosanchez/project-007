@@ -145,7 +145,6 @@ mod tests {
 
     #[test]
     fn deploy_coincide_con_defaults() {
-        assert!(assigns(DEPLOY_SH, "PROXY", PROXY_CONTAINER), "PROXY en deploy.sh");
         assert!(assigns(DEPLOY_SH, "NETWORK", DOCKER_NETWORK), "NETWORK en deploy.sh");
         assert!(assigns(DEPLOY_SH, "IMAGE_LABEL", IMAGE_LABEL), "IMAGE_LABEL en deploy.sh");
     }
